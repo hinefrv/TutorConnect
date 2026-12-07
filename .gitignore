@@ -7,6 +7,18 @@ build/
 .next/
 out/
 coverage/
+apps/api/uploads/
+
+# Local agent/tooling artifacts
+.agents/
+.claude/
+.impeccable/
+
+# Local reports and generated deliverables
+playwright-report/
+test-results/
+tmp/
+output/
 
 # Environment files
 .env
@@ -27,4 +39,3 @@ Thumbs.db
 
 # Temporary Office lock files
 ~$*.docx
-

@@ -8,8 +8,14 @@
   "scripts": {
     "dev:web": "npm --workspace apps/web run dev",
     "dev:api": "npm --workspace apps/api run start:dev",
-    "build": "npm --workspaces --if-present run build",
-    "lint": "npm --workspaces --if-present run lint",
-    "test": "npm --workspaces --if-present run test"
+    "build": "npm --workspaces run build",
+    "lint": "npm --workspaces run lint",
+    "test": "npm --workspaces run test",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "seed:e2e": "npm --workspace apps/api run seed:admin && npm --workspace apps/api run seed:test-data"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.60.0"
   }
 }
