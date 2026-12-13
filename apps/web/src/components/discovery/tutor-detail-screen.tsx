@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PublicShell } from "./public-shell";
 import type { BookingTeachingMode } from "@/lib/booking-api";
 import {
@@ -68,18 +68,46 @@ function documentLabel(type: string) {
   return labels[type] || type;
 }
 
+const VN_TIME_ZONE = "Asia/Ho_Chi_Minh";
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
 function weekStart(date = new Date()) {
-  const current = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  const day = current.getUTCDay();
+  const vnDate = new Date(date.getTime() + VN_OFFSET_MS);
+  const vnStart = new Date(Date.UTC(vnDate.getUTCFullYear(), vnDate.getUTCMonth(), vnDate.getUTCDate()));
+  const day = vnStart.getUTCDay();
   const offset = day === 0 ? -6 : 1 - day;
-  current.setUTCDate(current.getUTCDate() + offset);
-  return current;
+  vnStart.setUTCDate(vnStart.getUTCDate() + offset);
+  return new Date(vnStart.getTime() - VN_OFFSET_MS);
 }
 
 function addDays(date: Date, days: number) {
-  const next = new Date(date);
-  next.setUTCDate(next.getUTCDate() + days);
-  return next;
+  return new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
+}
+
+function vnDateParts(date: Date) {
+  const vnDate = new Date(date.getTime() + VN_OFFSET_MS);
+  return {
+    year: vnDate.getUTCFullYear(),
+    month: vnDate.getUTCMonth() + 1,
+    day: vnDate.getUTCDate(),
+  };
+}
+
+function vnDateKey(date: Date) {
+  const { year, month, day } = vnDateParts(date);
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function formatVnDate(date: Date, options?: Intl.DateTimeFormatOptions) {
+  return date.toLocaleDateString("vi-VN", { timeZone: VN_TIME_ZONE, ...options });
+}
+
+function formatVnTime(date: Date) {
+  return date.toLocaleTimeString("vi-VN", {
+    timeZone: VN_TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function calcSlotsHours(selectedSlots: TutorAvailabilitySlot[]) {
@@ -107,7 +135,8 @@ export function TutorDetailScreen({ id }: { id: string }) {
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState("");
   const [activeTab, setActiveTab] = useState<"intro" | "availability" | "reviews">("intro");
-  const [week, setWeek] = useState(weekStart());
+  const [week, setWeek] = useState(() => weekStart());
+  const hasCheckedInitialNextWeekRef = useRef(false);
   const [error, setError] = useState("");
   const [bookingMessage, setBookingMessage] = useState("");
   const [reviewMessage, setReviewMessage] = useState("");
@@ -189,9 +218,35 @@ export function TutorDetailScreen({ id }: { id: string }) {
     });
 
     Promise.all([getPublicTutor(id), getPublicTutorAvailability(id, week.toISOString()), getTutorReviews(id)])
-      .then(([profile, availability, tutorReviews]) => {
+      .then(async ([profile, availability, tutorReviews]) => {
+        const resolvedSlots = availability.slots;
+        const now = new Date();
+        const hasBookableInWeek = resolvedSlots.some(
+          (slot) => slot.isAvailable && !slot.isBooked && new Date(slot.startsAt) > now,
+        );
+
+        if (!hasCheckedInitialNextWeekRef.current) {
+          hasCheckedInitialNextWeekRef.current = true;
+          if (!hasBookableInWeek && week.getTime() === weekStart().getTime()) {
+            const nextWeek = addDays(week, 7);
+            const nextAvailability = await getPublicTutorAvailability(id, nextWeek.toISOString()).catch(() => null);
+            const hasBookableNextWeek = nextAvailability?.slots.some(
+              (slot) => slot.isAvailable && !slot.isBooked && new Date(slot.startsAt) > now,
+            );
+            if (nextAvailability && hasBookableNextWeek) {
+              setTutor(profile);
+              setSlots(nextAvailability.slots);
+              setReviews(tutorReviews);
+              setAvatarFailed(false);
+              setState("ready");
+              setWeek(nextWeek);
+              return;
+            }
+          }
+        }
+
         setTutor(profile);
-        setSlots(availability.slots);
+        setSlots(resolvedSlots);
         setReviews(tutorReviews);
         setAvatarFailed(false);
         setState("ready");
@@ -481,6 +536,7 @@ export function TutorDetailScreen({ id }: { id: string }) {
                       aria-label="Tuần trước"
                       className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--on-surface-variant)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--primary)]"
                       onClick={() => {
+                        hasCheckedInitialNextWeekRef.current = true;
                         setSelectedSlotIds([]);
                         setWeek((current) => addDays(current, -7));
                       }}
@@ -489,12 +545,13 @@ export function TutorDetailScreen({ id }: { id: string }) {
                       <Icon name="chevron_left" />
                     </button>
                     <span className="text-sm font-medium tabular-nums text-[var(--on-surface)]">
-                      {week.toLocaleDateString("vi-VN")} – {addDays(week, 6).toLocaleDateString("vi-VN")}
+                      {formatVnDate(week)} – {formatVnDate(addDays(week, 6))}
                     </span>
                     <button
                       aria-label="Tuần sau"
                       className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--on-surface-variant)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--primary)]"
                       onClick={() => {
+                        hasCheckedInitialNextWeekRef.current = true;
                         setSelectedSlotIds([]);
                         setWeek((current) => addDays(current, 7));
                       }}
@@ -740,9 +797,8 @@ function BookingPanel({
               const endsAt = new Date(slot.endsAt);
               return (
                 <p className="text-sm font-medium tabular-nums text-[var(--on-surface)]" key={slot.id}>
-                  {startsAt.toLocaleDateString("vi-VN", { weekday: "short", day: "2-digit", month: "2-digit" })},{" "}
-                  {startsAt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} –{" "}
-                  {endsAt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
+                  {formatVnDate(startsAt, { weekday: "short", day: "2-digit", month: "2-digit" })},{" "}
+                  {formatVnTime(startsAt)} – {formatVnTime(endsAt)}
                 </p>
               );
             })}
@@ -897,11 +953,10 @@ function BookingConfirmModal({
             return (
               <div className="rounded-lg border border-[var(--outline-variant)] bg-white px-3 py-2" key={slot.id}>
                 <p className="text-sm font-medium text-[var(--on-surface)]">
-                  {startsAt.toLocaleDateString("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" })}
+                  {formatVnDate(startsAt, { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" })}
                 </p>
                 <p className="mt-0.5 text-sm tabular-nums text-[var(--on-surface-variant)]">
-                  {startsAt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} –{" "}
-                  {endsAt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
+                  {formatVnTime(startsAt)} – {formatVnTime(endsAt)}
                 </p>
               </div>
             );
@@ -960,11 +1015,9 @@ function AvailabilityGrid({
   const days = Array.from({ length: 7 }).map((_, index) => addDays(week, index));
 
   function slotsForDay(day: Date) {
+    const targetKey = vnDateKey(day);
     return slots
-      .filter((slot) => {
-        const date = new Date(slot.startsAt);
-        return date.getFullYear() === day.getFullYear() && date.getMonth() === day.getMonth() && date.getDate() === day.getDate();
-      })
+      .filter((slot) => vnDateKey(new Date(slot.startsAt)) === targetKey)
       .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
   }
 
@@ -979,7 +1032,7 @@ function AvailabilityGrid({
   function timeRange(slot: TutorAvailabilitySlot) {
     const startsAt = new Date(slot.startsAt);
     const endsAt = new Date(slot.endsAt);
-    return `${startsAt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} – ${endsAt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}`;
+    return `${formatVnTime(startsAt)} – ${formatVnTime(endsAt)}`;
   }
 
   return (
@@ -987,12 +1040,13 @@ function AvailabilityGrid({
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
         {days.map((day, index) => {
           const daySlots = slotsForDay(day);
+          const parts = vnDateParts(day);
 
           return (
-            <div className="flex flex-col gap-1.5" key={day.toISOString()}>
+            <div className="flex min-w-0 flex-col gap-1.5" key={day.toISOString()}>
               <div className="border-b border-[var(--outline-variant)] pb-1.5 text-center text-xs font-medium text-[var(--on-surface-variant)]">
                 <div>{["T2", "T3", "T4", "T5", "T6", "T7", "CN"][index]}</div>
-                <div className="tabular-nums text-[var(--on-surface)]">{day.getUTCDate()}/{day.getUTCMonth() + 1}</div>
+                <div className="tabular-nums text-[var(--on-surface)]">{parts.day}/{parts.month}</div>
               </div>
               {daySlots.length ? (
                 daySlots.map((slot) => (
@@ -1036,7 +1090,7 @@ function SlotButton({
 }) {
   const disabled = slot.isBooked || !slot.isAvailable;
   const startsAt = new Date(slot.startsAt);
-  const startLabel = startsAt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+  const startLabel = formatVnTime(startsAt);
 
   return (
     <button

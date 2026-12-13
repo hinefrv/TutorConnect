@@ -86,7 +86,11 @@ export class MessagesController {
       id,
       messageId,
     );
-    this.messagesGateway.emitMessageDeletedForUser(request.user.id, id, messageId);
+    this.messagesGateway.emitMessageDeletedForUser(
+      request.user.id,
+      id,
+      messageId,
+    );
     await this.messagesGateway.broadcastConversationUpdated(id);
     return result;
   }

@@ -604,12 +604,15 @@ export class MessagesService {
     attachments: Prisma.MessageAttachmentGetPayload<object>[],
   ) {
     if (!attachments.length) return '';
-    const hasImage = attachments.some((attachment) => attachment.kind === 'IMAGE');
+    const hasImage = attachments.some(
+      (attachment) => attachment.kind === 'IMAGE',
+    );
     const hasDocument = attachments.some(
       (attachment) => attachment.kind === 'DOCUMENT',
     );
     if (hasImage && hasDocument) return 'Đã gửi ảnh và tài liệu';
-    if (hasImage) return attachments.length > 1 ? 'Đã gửi ảnh' : 'Đã gửi một ảnh';
+    if (hasImage)
+      return attachments.length > 1 ? 'Đã gửi ảnh' : 'Đã gửi một ảnh';
     return attachments.length > 1 ? 'Đã gửi tài liệu' : 'Đã gửi một tài liệu';
   }
 }

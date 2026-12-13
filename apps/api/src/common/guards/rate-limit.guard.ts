@@ -43,18 +43,18 @@ const DEFAULT_OPTIONS: RateLimitOptions = {
 class InMemoryRateLimitStore implements RateLimitStore {
   private readonly buckets = new Map<string, Bucket>();
 
-  async hit(key: string, windowMs: number, now: number) {
+  hit(key: string, windowMs: number, now: number): Promise<RateLimitHit> {
     const bucket = this.buckets.get(key);
 
     if (!bucket || bucket.resetAt <= now) {
       const nextBucket = { count: 1, resetAt: now + windowMs };
       this.buckets.set(key, nextBucket);
       this.cleanup(now);
-      return nextBucket;
+      return Promise.resolve(nextBucket);
     }
 
     bucket.count += 1;
-    return bucket;
+    return Promise.resolve(bucket);
   }
 
   private cleanup(now: number) {
@@ -186,5 +186,4 @@ export class RateLimitGuard implements CanActivate {
       forwarded || request.ip || request.socket.remoteAddress || 'unknown';
     return `${request.method}:${request.path}:${ip}`;
   }
-
 }

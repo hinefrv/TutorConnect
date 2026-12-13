@@ -41,7 +41,10 @@ export function classifyAttachment(file: MultipartFile) {
   throw new BadRequestException('unsupported file type');
 }
 
-export function assertFileSize(file: MultipartFile, maxSize = ATTACHMENT_MAX_SIZE_BYTES) {
+export function assertFileSize(
+  file: MultipartFile,
+  maxSize = ATTACHMENT_MAX_SIZE_BYTES,
+) {
   if (!file) {
     throw new BadRequestException('file is required');
   }

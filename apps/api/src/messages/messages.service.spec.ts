@@ -124,7 +124,9 @@ describe('MessagesService', () => {
         update: jest.fn().mockResolvedValue({}),
       },
       message: {
-        findMany: jest.fn().mockResolvedValue([{ id: 'message-1' }, { id: 'message-2' }]),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ id: 'message-1' }, { id: 'message-2' }]),
       },
       messageDeletion: {
         upsert: jest.fn().mockResolvedValue({}),
@@ -132,13 +134,21 @@ describe('MessagesService', () => {
     };
     const prisma = {
       conversationParticipant: {
-        findUnique: jest.fn().mockResolvedValue({ conversationId: 'conversation-1', userId: student.id }),
+        findUnique: jest.fn().mockResolvedValue({
+          conversationId: 'conversation-1',
+          userId: student.id,
+        }),
       },
-      $transaction: jest.fn((callback) => callback(tx)),
+      $transaction: jest.fn((callback: (client: typeof tx) => unknown) =>
+        callback(tx),
+      ),
     };
     const service = new MessagesService(prisma as any);
 
-    const result = await service.hideConversation(student as any, 'conversation-1');
+    const result = await service.hideConversation(
+      student as any,
+      'conversation-1',
+    );
 
     expect(result).toEqual({ hidden: true });
     expect(tx.conversationParticipant.update).toHaveBeenCalledWith({
@@ -148,7 +158,7 @@ describe('MessagesService', () => {
           userId: student.id,
         },
       },
-      data: { hiddenAt: expect.any(Date) },
+      data: { hiddenAt: expect.any(Date) as Date },
     });
     expect(tx.message.findMany).toHaveBeenCalledWith({
       where: {
@@ -175,7 +185,7 @@ describe('MessagesService', () => {
         userId: student.id,
       },
       update: {
-        deletedAt: expect.any(Date),
+        deletedAt: expect.any(Date) as Date,
       },
     });
   });

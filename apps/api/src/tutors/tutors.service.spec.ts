@@ -12,6 +12,7 @@ import {
   UserStatus,
 } from '@prisma/client';
 import { TutorsService } from './tutors.service';
+import { buildSeedKycPdfBuffer } from '../common/kyc-document-file';
 
 const notificationsMock = () => ({
   create: jest.fn(),
@@ -299,5 +300,129 @@ describe('TutorsService (Mục 2)', () => {
         type: NotificationType.TUTOR_VERIFICATION_UPDATED,
       }),
     );
+  });
+
+  it('aligns availability week boundaries to Vietnam GMT+7 (Monday 00:00+07 = Sunday 17:00Z)', async () => {
+    const mondayEarlySlot = {
+      id: 'slot-mon-3am-vn',
+      startsAt: new Date('2026-12-13T20:00:00.000Z'), // Mon Dec 14 03:00 GMT+7
+      endsAt: new Date('2026-12-13T22:00:00.000Z'),
+      isBooked: false,
+    };
+    const prisma = {
+      tutorProfile: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'tutor-profile-1' }),
+      },
+      availabilitySlot: {
+        findMany: jest.fn().mockResolvedValue([mondayEarlySlot]),
+      },
+    };
+    const service = new TutorsService(
+      prisma as any,
+      notificationsMock() as any,
+    );
+
+    const resDateOnly = await service.getPublicTutorAvailability(
+      'tutor-profile-1',
+      '2026-12-14',
+    );
+    expect(resDateOnly.weekStart).toBe('2026-12-13T17:00:00.000Z');
+    expect(resDateOnly.weekEnd).toBe('2026-12-20T17:00:00.000Z');
+    expect(resDateOnly.slots).toHaveLength(1);
+
+    const resIsoUtc = await service.getPublicTutorAvailability(
+      'tutor-profile-1',
+      '2026-12-14T00:00:00.000Z',
+    );
+    expect(resIsoUtc.weekStart).toBe('2026-12-13T17:00:00.000Z');
+    expect(resIsoUtc.weekEnd).toBe('2026-12-20T17:00:00.000Z');
+
+    const resPrevSundayNightVn = await service.getPublicTutorAvailability(
+      'tutor-profile-1',
+      '2026-12-13T15:00:00.000Z', // Sun Dec 13 22:00 GMT+7
+    );
+    expect(resPrevSundayNightVn.weekStart).toBe('2026-12-06T17:00:00.000Z');
+    expect(resPrevSundayNightVn.weekEnd).toBe('2026-12-13T17:00:00.000Z');
+  });
+
+  it('matches TP.HCM city filter and keyword aliases against TP. Hồ Chí Minh profiles', async () => {
+    const hcmProfile = makeProfile({
+      id: 'tutor-hcm',
+      verificationStatus: TutorVerificationStatus.APPROVED,
+      locationCity: 'TP. Hồ Chí Minh',
+      locationDistrict: 'Quận 1',
+      ratingAvg: new Prisma.Decimal('5.0'),
+      totalSessions: 50,
+    });
+    const hnProfile = makeProfile({
+      id: 'tutor-hn',
+      verificationStatus: TutorVerificationStatus.APPROVED,
+      locationCity: 'Hà Nội',
+      locationDistrict: 'Cầu Giấy',
+      ratingAvg: new Prisma.Decimal('4.9'),
+      totalSessions: 40,
+    });
+    const prisma = {
+      tutorProfile: {
+        findMany: jest.fn().mockResolvedValue([hcmProfile, hnProfile]),
+      },
+    };
+    const service = new TutorsService(
+      prisma as any,
+      notificationsMock() as any,
+    );
+
+    const byAbbr = await service.searchPublicTutors({ city: 'TP.HCM' });
+    expect(byAbbr.total).toBe(1);
+    expect(byAbbr.items[0].id).toBe('tutor-hcm');
+
+    const byCompact = await service.searchPublicTutors({
+      city: 'TPHCM',
+    });
+    expect(byCompact.total).toBe(1);
+    expect(byCompact.items[0].id).toBe('tutor-hcm');
+
+    const byKeyword = await service.searchPublicTutors({ q: 'TP.HCM' });
+    expect(byKeyword.total).toBe(1);
+    expect(byKeyword.items[0].id).toBe('tutor-hcm');
+  });
+
+  it('resolves seeded KYC document paths to public /uploads/seed/... URLs and generates valid PDF bytes', async () => {
+    const seededProfile = makeProfile({
+      documents: [
+        {
+          id: 'doc-seed-1',
+          type: TutorDocumentType.NATIONAL_ID_FRONT,
+          status: TutorDocumentStatus.PENDING,
+          fileName: 'tutor.pending@test.local-NATIONAL_ID_FRONT.pdf',
+          filePath: 'seed/tutor.pending@test.local/NATIONAL_ID_FRONT.pdf',
+          mimeType: 'application/pdf',
+          fileSizeBytes: 1024,
+          rejectionReason: null,
+          reviewedAt: null,
+        },
+      ],
+    });
+    const prisma = {
+      tutorProfile: {
+        findUnique: jest.fn().mockResolvedValue(seededProfile),
+      },
+    };
+    const service = new TutorsService(
+      prisma as any,
+      notificationsMock() as any,
+    );
+
+    const detail = await service.getAdminTutor(seededProfile.id);
+    expect(detail.documents[0].filePath).toMatch(
+      /^https?:\/\/[^/]+\/uploads\/seed\/tutor\.pending@test\.local\/NATIONAL_ID_FRONT\.pdf$/,
+    );
+
+    const pdfBuffer = buildSeedKycPdfBuffer({
+      tutorLabel: 'tutor.pending@test.local',
+      documentType: 'NATIONAL_ID_FRONT',
+    });
+    expect(pdfBuffer.subarray(0, 8).toString('utf8')).toBe('%PDF-1.4');
+    expect(pdfBuffer.toString('utf8')).toContain('%%EOF');
   });
 });

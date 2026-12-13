@@ -34,11 +34,13 @@ import {
   TutorSearchSort,
 } from './dto/discovery/search-tutors.dto';
 import {
+  expandSearchAliases,
   matchesSearchTokens,
   normalizeSearchText,
   searchTokens,
 } from '../common/search-text';
 import { assertContentMatchesMime } from '../common/file-storage';
+import { resolveUploadsRoot } from '../common/kyc-document-file';
 
 const tutorProfileInclude = {
   user: true,
@@ -89,6 +91,7 @@ type MultipartFile = {
 
 const MIN_HOURLY_RATE = 50_000;
 const MAX_HOURLY_RATE = 5_000_000;
+const VN_TIMEZONE_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 @Injectable()
 export class TutorsService {
@@ -924,7 +927,7 @@ export class TutorsService {
     ];
 
     return weightedFields.reduce((score, field) => {
-      const normalized = normalizeSearchText(field.text);
+      const normalized = expandSearchAliases(normalizeSearchText(field.text));
       return (
         score +
         tokens.reduce((fieldScore, token) => {
@@ -961,20 +964,29 @@ export class TutorsService {
   }
 
   private normalizeWeekStart(value?: string) {
-    const date = value ? new Date(value) : new Date();
+    const normalizedInput =
+      value && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())
+        ? `${value.trim()}T00:00:00.000+07:00`
+        : value;
+    const date = normalizedInput ? new Date(normalizedInput) : new Date();
 
     if (Number.isNaN(date.getTime())) {
       throw new BadRequestException('weekStart must be a valid ISO date');
     }
 
-    const start = new Date(
-      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
+    const vnDate = new Date(date.getTime() + VN_TIMEZONE_OFFSET_MS);
+    const vnStart = new Date(
+      Date.UTC(
+        vnDate.getUTCFullYear(),
+        vnDate.getUTCMonth(),
+        vnDate.getUTCDate(),
+      ),
     );
-    const day = start.getUTCDay();
+    const day = vnStart.getUTCDay();
     const offset = day === 0 ? -6 : 1 - day;
-    start.setUTCDate(start.getUTCDate() + offset);
+    vnStart.setUTCDate(vnStart.getUTCDate() + offset);
 
-    return start;
+    return new Date(vnStart.getTime() - VN_TIMEZONE_OFFSET_MS);
   }
 
   private async getAvailabilityForProfile(
@@ -1027,17 +1039,17 @@ export class TutorsService {
     repeat: AvailabilityRepeat,
     index: number,
   ) {
-    const shifted = new Date(value);
+    const vnShifted = new Date(value.getTime() + VN_TIMEZONE_OFFSET_MS);
 
     if (repeat === AvailabilityRepeat.WEEKLY) {
-      shifted.setUTCDate(shifted.getUTCDate() + index * 7);
+      vnShifted.setUTCDate(vnShifted.getUTCDate() + index * 7);
     }
 
     if (repeat === AvailabilityRepeat.MONTHLY) {
-      shifted.setUTCMonth(shifted.getUTCMonth() + index);
+      vnShifted.setUTCMonth(vnShifted.getUTCMonth() + index);
     }
 
-    return shifted;
+    return new Date(vnShifted.getTime() - VN_TIMEZONE_OFFSET_MS);
   }
 
   private assertUploadFile(
@@ -1070,7 +1082,7 @@ export class TutorsService {
     const safeFolder = folder.replace(/[^a-zA-Z0-9/_-]/g, '_');
     const fileName = `${Date.now()}-${randomUUID()}${extension}`;
     const relativePath = `${safeFolder}/${fileName}`;
-    const uploadRoot = resolve(process.cwd(), 'uploads');
+    const uploadRoot = resolveUploadsRoot();
     const absoluteDirectory = resolve(uploadRoot, safeFolder);
     const absolutePath = resolve(absoluteDirectory, fileName);
 
@@ -1132,8 +1144,24 @@ export class TutorsService {
       return value;
     }
 
-    const baseUrl = process.env.API_PUBLIC_URL ?? 'http://localhost:3001';
-    return value.startsWith('/uploads') ? `${baseUrl}${value}` : value;
+    const baseUrl = (
+      process.env.API_PUBLIC_URL ??
+      `http://localhost:${process.env.PORT ?? 3001}`
+    ).replace(/\/+$/, '');
+
+    if (value.startsWith('/uploads/')) {
+      return `${baseUrl}${value}`;
+    }
+
+    if (value.startsWith('uploads/')) {
+      return `${baseUrl}/${value}`;
+    }
+
+    if (value.startsWith('seed/') || value.startsWith('/seed/')) {
+      return `${baseUrl}/uploads/${value.replace(/^\/+/, '')}`;
+    }
+
+    return value;
   }
 
   private serializePublicTutorCard(profile: PublicTutorWithRelations) {
