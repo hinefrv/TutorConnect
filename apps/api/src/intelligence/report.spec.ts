@@ -1,5 +1,5 @@
 import { ground, SourceLine } from './report';
-import { chunk, cost, maskContacts } from './summarizer';
+import { chunk, cost, maskContacts, supportsEffort } from './summarizer';
 
 const lines: SourceLine[] = [
   'phương trình bậc hai có dạng a x bình',
@@ -52,5 +52,11 @@ describe('lesson report grounding', () => {
     expect(
       cost('claude-haiku-5-5', { ...usage, inputTokens: 100_000 }),
     ).toBeCloseTo(0.01);
+    expect(
+      cost('claude-haiku-4-5-20251001', { ...usage, inputTokens: 1_000_000 }),
+    ).toBeCloseTo(1);
+    expect(supportsEffort('claude-haiku-4-5-20251001')).toBe(false);
+    expect(supportsEffort('claude-sonnet-4-6')).toBe(true);
+    expect(supportsEffort('claude-haiku-5-5')).toBe(true);
   });
 });

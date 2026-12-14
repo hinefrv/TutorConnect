@@ -14,7 +14,11 @@ import {
   noTokens,
 } from '../ai/ai-gateway.service';
 import { AuthenticatedUser } from '../auth/types/auth.types';
-import { cost, DEFAULT_MODEL } from '../intelligence/summarizer';
+import {
+  cost,
+  DEFAULT_MODEL,
+  supportsEffort,
+} from '../intelligence/summarizer';
 import { StudyContext, StudyIdentity } from '../study/study-identity';
 import { SubjectsService } from '../subjects/subjects.service';
 import { TutorSearchSort } from '../tutors/dto/discovery/search-tutors.dto';
@@ -193,7 +197,9 @@ export class AssistantService {
             tools,
             // The last round has to answer with what it already has.
             tool_choice: { type: round < MAX_TOOL_ROUNDS ? 'auto' : 'none' },
-            output_config: { effort: 'medium' },
+            ...(supportsEffort(session.ticket.model)
+              ? { output_config: { effort: 'medium' as const } }
+              : {}),
             cache_control: { type: 'ephemeral' },
             messages,
           },

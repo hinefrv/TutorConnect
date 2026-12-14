@@ -91,11 +91,23 @@ type Price = { input: number; output: number };
 // US dollars per million tokens. An unknown model is priced as the dearest
 // one here, so a budget is never overrun by guessing low.
 const PRICES: Record<string, Price> = {
+  'claude-haiku-4-5-20251001': { input: 1, output: 5 },
+  'claude-haiku-4-5': { input: 1, output: 5 },
+  'claude-sonnet-4-5-20250929': { input: 3, output: 15 },
+  'claude-sonnet-4-6': { input: 3, output: 15 },
   'claude-haiku-5-5': { input: 0.1, output: 0.5 },
   'claude-sonnet-5-5': { input: 2, output: 10 },
   'claude-opus-5-5': { input: 4, output: 20 },
 };
 const LONG_HAIKU: Price = { input: 0.5, output: 2.5 };
+
+/**
+ * Only certain Claude models accept `output_config.effort`. Sending it to
+ * models like `claude-haiku-4-5-20251001` causes Anthropic to return HTTP 400.
+ */
+export function supportsEffort(model: string): boolean {
+  return /^claude-(opus|sonnet)-(4-[56]|5-)|^claude-haiku-5-/.test(model);
+}
 
 export type Usage = {
   inputTokens: number;
@@ -162,7 +174,7 @@ async function ask(
         system: SYSTEM,
         messages: [{ role: 'user', content: prompt }],
         output_config: {
-          effort: 'medium',
+          ...(supportsEffort(model) ? { effort: 'medium' as const } : {}),
           format: { type: 'json_schema', schema: SCHEMA },
         },
       },

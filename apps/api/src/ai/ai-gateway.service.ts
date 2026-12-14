@@ -1,6 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
-import { cost, DEFAULT_MODEL } from '../intelligence/summarizer';
+import {
+  cost,
+  DEFAULT_MODEL,
+  supportsEffort,
+} from '../intelligence/summarizer';
 import {
   AiFeature,
   AiSettings,
@@ -162,7 +166,9 @@ export class AiGateway {
         system: input.system,
         messages: [{ role: 'user', content: input.prompt }],
         output_config: {
-          effort: 'medium',
+          ...(supportsEffort(ticket.model)
+            ? { effort: 'medium' as const }
+            : {}),
           format: { type: 'json_schema', schema: input.schema },
         },
       });
