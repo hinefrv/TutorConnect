@@ -1,4 +1,5 @@
-/** The local Python service: embeddings and document text. No cloud calls. */
+/** The local Python service: embeddings and document text. */
+import { cloudSttModel, isCloudSttEnabled } from '../speech/cloud-stt';
 
 const base = () => process.env.STT_URL?.trim() || 'http://127.0.0.1:8001';
 
@@ -52,6 +53,14 @@ export async function extractText(file: Buffer): Promise<string[] | null> {
 }
 
 export async function serviceHealth() {
+  if (isCloudSttEnabled()) {
+    return {
+      status: 'ok',
+      model: `${cloudSttModel()} (cloud)`,
+      file_jobs_done: 0,
+      file_jobs_failed: 0,
+    };
+  }
   try {
     const response = await fetch(`${base()}/health`, {
       signal: AbortSignal.timeout(3000),

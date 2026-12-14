@@ -12,6 +12,7 @@ import { freeDiskBytes } from '../lessons/private-storage';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PLATFORM_FEE_KEY, platformFeeRate } from '../payments/payment-policy';
 import { PrismaService } from '../prisma/prisma.service';
+import { isCloudSttEnabled } from '../speech/cloud-stt';
 import { AnnouncementDto, SystemEventQueryDto } from './dto/admin-system.dto';
 
 type Health = 'ok' | 'down' | 'not_configured';
@@ -216,6 +217,7 @@ export class AdminSystemService {
   }
 
   private async speechHealth(): Promise<Health> {
+    if (isCloudSttEnabled()) return 'ok';
     const url = process.env.STT_URL ?? 'http://127.0.0.1:8001';
     try {
       const response = await fetch(`${url}/health`, {

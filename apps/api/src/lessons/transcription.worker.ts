@@ -7,9 +7,15 @@ import {
 import { JobStatus, NotificationType, RecordingStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { createReadStream } from 'fs';
+import { readFile } from 'fs/promises';
 import { Readable } from 'stream';
 import { onLessonReady } from '../intelligence/summary-queue';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  CloudSttError,
+  isCloudSttEnabled,
+  transcribeWithCloudStt,
+} from '../speech/cloud-stt';
 import { audioPath, removeRecordingFiles } from './private-storage';
 import { readSettings } from './recording-settings';
 
@@ -279,6 +285,15 @@ export class TranscriptionWorker implements OnModuleInit, OnModuleDestroy {
     signal: AbortSignal,
     handle: (event: SttEvent) => Promise<void>,
   ) {
+    if (isCloudSttEnabled()) {
+      return this.transcribeViaCloud(
+        recordingId,
+        startAt,
+        maxSeconds,
+        signal,
+        handle,
+      );
+    }
     const base = process.env.STT_URL?.trim() || 'http://127.0.0.1:8001';
     const response = await fetch(
       `${base}/transcribe-file?start_at=${startAt}&max_seconds=${maxSeconds}`,
@@ -314,6 +329,48 @@ export class TranscriptionWorker implements OnModuleInit, OnModuleDestroy {
       }
     }
     throw new JobError('interrupted');
+  }
+
+  private async transcribeViaCloud(
+    recordingId: string,
+    startAt: number,
+    maxSeconds: number,
+    signal: AbortSignal,
+    handle: (event: SttEvent) => Promise<void>,
+  ): Promise<{ type: 'done'; duration: number; model: string }> {
+    const audio = await readFile(audioPath(recordingId));
+    let result: Awaited<ReturnType<typeof transcribeWithCloudStt>>;
+    try {
+      result = await transcribeWithCloudStt(audio, signal);
+    } catch (error) {
+      if (error instanceof CloudSttError) {
+        throw new JobError(error.code);
+      }
+      throw error;
+    }
+
+    if (maxSeconds > 0 && result.duration > maxSeconds) {
+      throw new JobError('too_long');
+    }
+
+    await handle({
+      type: 'meta',
+      duration: result.duration,
+      model: result.model,
+    });
+    for (const segment of result.segments) {
+      if (segment.start < startAt) continue;
+      await handle({
+        type: 'segment',
+        start: segment.start,
+        end: segment.end,
+        text: segment.text,
+        avg_logprob: segment.avg_logprob,
+        no_speech_prob: segment.no_speech_prob,
+      });
+    }
+    await handle({ type: 'progress', position: result.duration });
+    return { type: 'done', duration: result.duration, model: result.model };
   }
 
   private async notify(recordingId: string, ok: boolean) {

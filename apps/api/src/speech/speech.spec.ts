@@ -35,7 +35,12 @@ describe('speech to text endpoint', () => {
         Response.json({ text: 'xin chào', language: 'vi', duration: 1.2 }),
       );
   });
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    delete process.env.STT_API_KEY;
+    delete process.env.STT_API_URL;
+    delete process.env.STT_CLOUD_MODEL;
+    jest.restoreAllMocks();
+  });
 
   // Each test is its own client so the rate limit does not leak between them.
   const send = (audio: Buffer, ip = `10.0.0.${++client}`) =>
@@ -102,5 +107,60 @@ describe('speech to text endpoint', () => {
       await send(wav, '10.9.9.9').expect(200);
     }
     await send(wav, '10.9.9.9').expect(429);
+  });
+
+  it('uses cloud Whisper API when STT_API_KEY is configured', async () => {
+    process.env.STT_API_KEY = 'gsk_test_key';
+    process.env.STT_API_URL =
+      'https://api.groq.com/openai/v1/audio/transcriptions';
+    process.env.STT_CLOUD_MODEL = 'whisper-large-v3-turbo';
+    fetchMock.mockResolvedValue(
+      Response.json({
+        text: '  Tìm gia sư Toán lớp 10  ',
+        language: 'Vietnamese',
+        duration: 2.5,
+        segments: [
+          {
+            start: 0,
+            end: 2.5,
+            text: 'Tìm gia sư Toán lớp 10',
+            avg_logprob: -0.2,
+            no_speech_prob: 0.01,
+          },
+        ],
+      }),
+    );
+
+    const response = await send(wav).expect(200);
+
+    expect(response.body).toEqual({
+      text: 'Tìm gia sư Toán lớp 10',
+      language: 'vi',
+      duration: 2.5,
+    });
+    const [calledUrl, calledInit] = fetchMock.mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    expect(calledUrl).toBe(
+      'https://api.groq.com/openai/v1/audio/transcriptions',
+    );
+    expect((calledInit.headers as Record<string, string>).authorization).toBe(
+      'Bearer gsk_test_key',
+    );
+    expect(calledInit.body).toBeInstanceOf(FormData);
+  });
+
+  it('maps empty cloud transcript to 422 and upstream rate limit to 429', async () => {
+    process.env.STT_API_KEY = 'gsk_test_key';
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ text: '   ', duration: 1 }),
+    );
+    await send(wav).expect(422);
+
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: { message: 'rate limit' } }, { status: 429 }),
+    );
+    await send(wav).expect(429);
   });
 });

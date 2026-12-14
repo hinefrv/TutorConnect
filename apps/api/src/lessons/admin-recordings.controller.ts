@@ -27,6 +27,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { AuthenticatedUser } from '../auth/types/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
+import { cloudSttModel, isCloudSttEnabled } from '../speech/cloud-stt';
 import { consentState } from './lessons.service';
 import { freeDiskBytes } from './private-storage';
 import {
@@ -256,6 +257,14 @@ export class AdminRecordingsController {
   }
 
   private async asrHealth() {
+    if (isCloudSttEnabled()) {
+      return {
+        ok: true,
+        status: 'ok',
+        provider: 'cloud',
+        model: cloudSttModel(),
+      };
+    }
     const base = process.env.STT_URL?.trim() || 'http://127.0.0.1:8001';
     try {
       const response = await fetch(`${base}/health`, {

@@ -1,13 +1,34 @@
+export type AudioFormat = {
+  ext: 'webm' | 'ogg' | 'm4a' | 'wav' | 'mp3';
+  mime: string;
+};
+
 /** Recognises the containers browsers record to, from the file's first bytes. */
-export function isSupportedAudio(data: Buffer) {
-  if (data.length < 12) return false;
+export function detectAudioFormat(data: Buffer): AudioFormat | null {
+  if (data.length < 12) return null;
   const ascii = (start: number, end: number) =>
     data.toString('latin1', start, end);
-  return (
-    data.readUInt32BE(0) === 0x1a45dfa3 || // WebM (Chrome, Edge, Android)
-    ascii(0, 4) === 'OggS' || // Ogg (Firefox)
-    ascii(4, 8) === 'ftyp' || // MP4 / M4A (Safari, iOS)
-    (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WAVE') ||
-    ascii(0, 3) === 'ID3' // MP3
-  );
+  if (data.readUInt32BE(0) === 0x1a45dfa3) {
+    return { ext: 'webm', mime: 'audio/webm' }; // Chrome, Edge, Android
+  }
+  if (ascii(0, 4) === 'OggS') {
+    return { ext: 'ogg', mime: 'audio/ogg' }; // Firefox
+  }
+  if (ascii(4, 8) === 'ftyp') {
+    return { ext: 'm4a', mime: 'audio/mp4' }; // Safari, iOS
+  }
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WAVE') {
+    return { ext: 'wav', mime: 'audio/wav' };
+  }
+  if (
+    ascii(0, 3) === 'ID3' ||
+    (data[0] === 0xff && (data[1] & 0xe0) === 0xe0)
+  ) {
+    return { ext: 'mp3', mime: 'audio/mpeg' };
+  }
+  return null;
+}
+
+export function isSupportedAudio(data: Buffer) {
+  return detectAudioFormat(data) !== null;
 }

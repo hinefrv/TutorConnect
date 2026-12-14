@@ -1,5 +1,10 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { isSupportedAudio } from './audio-format';
+import {
+  CloudSttError,
+  isCloudSttEnabled,
+  transcribeWithCloudStt,
+} from './cloud-stt';
 
 export const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 /** One recording is processed at a time by default; a few more may wait. */
@@ -60,6 +65,17 @@ export class SpeechService {
     const timeoutMs = Number(process.env.STT_TIMEOUT_MS) || 90_000;
     this.pending += 1;
     try {
+      if (isCloudSttEnabled()) {
+        const result = await transcribeWithCloudStt(
+          audio,
+          AbortSignal.timeout(timeoutMs),
+        );
+        return {
+          text: result.text,
+          language: result.language,
+          duration: result.duration,
+        };
+      }
       const response = await fetch(`${url}/transcribe`, {
         method: 'POST',
         headers: { 'content-type': 'application/octet-stream' },
@@ -78,6 +94,10 @@ export class SpeechService {
       };
     } catch (error) {
       if (error instanceof HttpException) throw error;
+      if (error instanceof CloudSttError) {
+        this.logger.warn(`Cloud speech request failed: ${error.code}`);
+        throw speechError(error.code);
+      }
       const name = error instanceof Error ? error.name : 'Error';
       this.logger.warn(`Speech service request failed: ${name}`);
       throw speechError(name === 'TimeoutError' ? 'timeout' : 'unavailable');
