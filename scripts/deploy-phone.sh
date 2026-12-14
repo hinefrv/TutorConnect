@@ -7,9 +7,17 @@ BRANCH="${DEPLOY_BRANCH:-main}"
 cd "$ROOT_DIR"
 
 echo "==> [1/6] Pulling latest code from origin/${BRANCH}..."
+BEFORE_SELF_SHA="$(sha256sum "$0" | awk '{print $1}')"
 git fetch origin "$BRANCH"
 git checkout "$BRANCH"
 git pull --ff-only origin "$BRANCH"
+AFTER_SELF_SHA="$(sha256sum "$0" | awk '{print $1}')"
+
+if [ "$BEFORE_SELF_SHA" != "$AFTER_SELF_SHA" ] && [ "${DEPLOY_REEXECED:-0}" != "1" ]; then
+  echo "deploy-phone.sh updated -> re-executing latest version..."
+  export DEPLOY_REEXECED=1
+  exec bash "$0" "$@"
+fi
 
 echo "==> [2/6] Checking workspace dependencies..."
 export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
@@ -31,7 +39,12 @@ npm --workspace apps/api run prisma:deploy
 
 echo "==> [4/6] Building API & Web for production..."
 npm --workspace apps/api run build
-npm --workspace apps/web run build
+rm -rf apps/web/.next
+if ! npm --workspace apps/web run build; then
+  echo "Web build failed on first attempt, cleaning .next and retrying once..."
+  rm -rf apps/web/.next
+  npm --workspace apps/web run build
+fi
 
 echo "==> [5/6] Reloading PM2 processes..."
 if pm2 describe tutorconnect-api >/dev/null 2>&1; then
