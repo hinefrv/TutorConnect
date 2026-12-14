@@ -11,9 +11,19 @@ git fetch origin "$BRANCH"
 git checkout "$BRANCH"
 git pull --ff-only origin "$BRANCH"
 
-echo "==> [2/6] Installing workspace dependencies..."
+echo "==> [2/6] Checking workspace dependencies..."
 export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
-npm ci --no-audit --no-fund
+LOCK_SHA_FILE=".last-deploy-lock.sha256"
+CURRENT_LOCK_SHA="$(sha256sum package-lock.json | awk '{print $1}')"
+PREVIOUS_LOCK_SHA="$(cat "$LOCK_SHA_FILE" 2>/dev/null || true)"
+
+if [ ! -d node_modules ] || [ "$CURRENT_LOCK_SHA" != "$PREVIOUS_LOCK_SHA" ]; then
+  echo "package-lock.json changed (or node_modules missing) -> running npm ci..."
+  npm ci --no-audit --no-fund
+  echo "$CURRENT_LOCK_SHA" > "$LOCK_SHA_FILE"
+else
+  echo "package-lock.json unchanged -> skipping npm ci."
+fi
 
 echo "==> [3/6] Generating Prisma Client & running database migrations..."
 npm --workspace apps/api run prisma:generate
