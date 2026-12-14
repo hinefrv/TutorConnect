@@ -160,6 +160,10 @@ npm.cmd run test:e2e
 
 Playwright sẽ tự khởi động web và API nếu chưa có server đang chạy.
 
+## Trợ lý AI
+
+Chatbot tư vấn gia sư dùng Claude API. Đặt `ANTHROPIC_API_KEY` trong `apps/api/.env` rồi khởi động lại API. Chi tiết: [docs/ai-assistant.md](docs/ai-assistant.md).
+
 ## Tài liệu thêm
 
 - [docs/supabase-setup.md](docs/supabase-setup.md): hướng dẫn cấu hình Supabase.

@@ -15,6 +15,7 @@ import { ReviewsModule } from './reviews/reviews.module';
 import { WalletModule } from './wallet/wallet.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AccountModule } from './account/account.module';
+import { AssistantModule } from './assistant/assistant.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { AccountModule } from './account/account.module';
     WalletModule,
     NotificationsModule,
     AccountModule,
+    AssistantModule,
   ],
   controllers: [AppController],
   providers: [AppService],

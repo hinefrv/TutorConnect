@@ -250,6 +250,22 @@ export class TutorsService {
     };
   }
 
+  /** Open (unbooked, future) slots for tutors already known to be public. */
+  async listOpenSlots(tutorIds: string[], from: Date, to: Date) {
+    const now = new Date();
+
+    return this.prisma.availabilitySlot.findMany({
+      where: {
+        tutorProfileId: { in: tutorIds },
+        deletedAt: null,
+        isBooked: false,
+        startsAt: { gte: from > now ? from : now, lt: to },
+      },
+      select: { tutorProfileId: true, startsAt: true, endsAt: true },
+      orderBy: { startsAt: 'asc' },
+    });
+  }
+
   async getMyProfile(user: AuthenticatedUser) {
     this.assertTutor(user);
 

@@ -7,5 +7,6 @@ import { SubjectsService } from './subjects.service';
   imports: [PrismaModule],
   controllers: [SubjectsController],
   providers: [SubjectsService],
+  exports: [SubjectsService],
 })
 export class SubjectsModule {}
