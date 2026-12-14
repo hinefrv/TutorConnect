@@ -1,7 +1,5 @@
 import { detectAudioFormat } from './audio-format';
 
-export const DEFAULT_CLOUD_STT_URL =
-  'https://api.groq.com/openai/v1/audio/transcriptions';
 export const DEFAULT_CLOUD_STT_MODEL = 'whisper-large-v3-turbo';
 export const CLOUD_STT_MAX_BYTES = 25 * 1024 * 1024;
 
@@ -36,11 +34,13 @@ export class CloudSttError extends Error {
 }
 
 export function isCloudSttEnabled(): boolean {
-  return Boolean(process.env.STT_API_KEY?.trim());
+  return Boolean(
+    process.env.STT_API_KEY?.trim() && process.env.STT_API_URL?.trim(),
+  );
 }
 
 export function cloudSttUrl(): string {
-  return process.env.STT_API_URL?.trim() || DEFAULT_CLOUD_STT_URL;
+  return process.env.STT_API_URL?.trim() || '';
 }
 
 export function cloudSttModel(): string {
@@ -63,7 +63,7 @@ type RawVerboseResponse = {
 };
 
 /**
- * Calls an OpenAI-compatible cloud Whisper endpoint (Groq by default).
+ * Calls a cloud Whisper transcription endpoint configured via STT_API_URL.
  * Uses Node's built-in fetch/FormData/Blob so no extra runtime dependency is needed.
  */
 export async function transcribeWithCloudStt(
@@ -71,7 +71,8 @@ export async function transcribeWithCloudStt(
   signal?: AbortSignal,
 ): Promise<CloudSttResult> {
   const apiKey = process.env.STT_API_KEY?.trim();
-  if (!apiKey) throw new CloudSttError('unavailable');
+  const endpoint = cloudSttUrl();
+  if (!apiKey || !endpoint) throw new CloudSttError('unavailable');
   if (audio.length > CLOUD_STT_MAX_BYTES) throw new CloudSttError('too_large');
 
   const format = detectAudioFormat(audio);
@@ -92,7 +93,7 @@ export async function transcribeWithCloudStt(
 
   let response: Response;
   try {
-    response = await fetch(cloudSttUrl(), {
+    response = await fetch(endpoint, {
       method: 'POST',
       headers: { authorization: `Bearer ${apiKey}` },
       body: form,

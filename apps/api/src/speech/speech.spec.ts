@@ -153,6 +153,8 @@ describe('speech to text endpoint', () => {
 
   it('maps empty cloud transcript to 422 and upstream rate limit to 429', async () => {
     process.env.STT_API_KEY = 'gsk_test_key';
+    process.env.STT_API_URL =
+      'https://api.groq.com/openai/v1/audio/transcriptions';
     fetchMock.mockResolvedValueOnce(
       Response.json({ text: '   ', duration: 1 }),
     );
