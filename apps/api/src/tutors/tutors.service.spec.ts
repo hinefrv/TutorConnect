@@ -387,7 +387,7 @@ describe('TutorsService (Mục 2)', () => {
     expect(byKeyword.items[0].id).toBe('tutor-hcm');
   });
 
-  it('resolves seeded KYC document paths to public /uploads/seed/... URLs and generates valid PDF bytes', async () => {
+  it('never exposes a public KYC path and builds valid seed PDF bytes', async () => {
     const seededProfile = makeProfile({
       documents: [
         {
@@ -415,7 +415,7 @@ describe('TutorsService (Mục 2)', () => {
 
     const detail = await service.getAdminTutor(seededProfile.id);
     expect(detail.documents[0].filePath).toMatch(
-      /^https?:\/\/[^/]+\/uploads\/seed\/tutor\.pending@test\.local\/NATIONAL_ID_FRONT\.pdf$/,
+      /^https?:\/\/[^/]+\/api\/v1\/tutors\/documents\/doc-seed-1\/file$/,
     );
 
     const pdfBuffer = buildSeedKycPdfBuffer({

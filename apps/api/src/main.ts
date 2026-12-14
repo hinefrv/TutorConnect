@@ -1,13 +1,10 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
-import { NextFunction, Request, Response } from 'express';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { PrismaService } from './prisma/prisma.service';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
-import {
-  ensureSeedKycPdfOnDisk,
-  resolveUploadsRoot,
-} from './common/kyc-document-file';
+import { servePublicUploads } from './common/public-uploads';
 import { securityMiddleware } from './common/middleware/security.middleware';
 import { csrfMiddleware } from './common/middleware/csrf.middleware';
 import { validateEnv } from './config/validate-env';
@@ -15,37 +12,19 @@ import { validateEnv } from './config/validate-env';
 async function bootstrap() {
   validateEnv();
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
-  const uploadsRoot = resolveUploadsRoot();
+  // Lets the transcription worker hand its jobs back when the API stops.
+  app.enableShutdownHooks();
 
+  // Number of reverse proxies in front of the API (0 when exposed directly).
+  app.set('trust proxy', Number(process.env.TRUST_PROXY) || 0);
   app.use(securityMiddleware);
   app.use(csrfMiddleware);
   app.enableCors({
     origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
     credentials: true,
   });
-  app.use(
-    '/uploads',
-    (request: Request, response: Response, next: NextFunction) => {
-      response.setHeader('cross-origin-resource-policy', 'cross-origin');
-      response.setHeader('x-frame-options', 'SAMEORIGIN');
-
-      if (
-        (request.method === 'GET' || request.method === 'HEAD') &&
-        request.path.startsWith('/seed/')
-      ) {
-        ensureSeedKycPdfOnDisk(uploadsRoot, request.path)
-          .then(() => next())
-          .catch(next);
-        return;
-      }
-
-      next();
-    },
-  );
+  servePublicUploads(app);
   app.setGlobalPrefix('api/v1');
-  app.useStaticAssets(uploadsRoot, {
-    prefix: '/uploads/',
-  });
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
@@ -53,7 +32,7 @@ async function bootstrap() {
       transform: true,
     }),
   );
-  app.useGlobalFilters(new HttpExceptionFilter());
+  app.useGlobalFilters(new HttpExceptionFilter(app.get(PrismaService)));
 
   await app.listen(process.env.PORT ?? 3001);
 }

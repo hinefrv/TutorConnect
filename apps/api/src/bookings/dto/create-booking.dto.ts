@@ -13,6 +13,10 @@ export class CreateBookingDto {
   availabilitySlotId!: string;
 
   @IsOptional()
+  @IsUUID()
+  subjectId?: string;
+
+  @IsOptional()
   @IsEnum(TeachingMode)
   teachingMode?: TeachingMode;
 

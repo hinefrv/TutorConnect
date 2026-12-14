@@ -21,13 +21,13 @@ import {
   UserRole,
 } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
+import { savePrivate, storedFilePath } from '../common/stored-files';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from '../auth/types/auth.types';
 import {
   AvailabilityRepeat,
   CreateAvailabilitySlotDto,
 } from './dto/tutor-availability.dto';
-import { UploadUrlDto } from './dto/upload-url.dto';
 import { UpsertTutorProfileDto } from './dto/upsert-tutor-profile.dto';
 import {
   SearchTutorsDto,
@@ -92,6 +92,11 @@ type MultipartFile = {
 const MIN_HOURLY_RATE = 50_000;
 const MAX_HOURLY_RATE = 5_000_000;
 const VN_TIMEZONE_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+const apiBaseUrl = () =>
+  (
+    process.env.API_PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 3001}`
+  ).replace(/\/+$/, '');
 
 @Injectable()
 export class TutorsService {
@@ -227,6 +232,8 @@ export class TutorsService {
         deletedAt: null,
         startsAt: {
           gte: start,
+          // a slot that has already started cannot be booked
+          gt: new Date(),
           lt: end,
         },
         isBooked: false,
@@ -532,19 +539,6 @@ export class TutorsService {
     );
   }
 
-  createUploadUrl(user: AuthenticatedUser, dto: UploadUrlDto) {
-    this.assertTutor(user);
-
-    const safeName = dto.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const objectKey = `tutor-documents/${user.id}/${Date.now()}-${safeName}`;
-
-    return {
-      uploadUrl: `mock://local-upload/${objectKey}`,
-      filePath: objectKey,
-      expiresIn: 900,
-    };
-  }
-
   async uploadAvatar(user: AuthenticatedUser, file?: MultipartFile) {
     this.assertTutor(user);
     this.assertUploadFile(file, ['image/jpeg', 'image/png', 'image/webp']);
@@ -583,7 +577,11 @@ export class TutorsService {
       create: { userId: user.id },
       update: {},
     });
-    const stored = await this.storeUpload(file, `tutor-documents/${user.id}`);
+    const filePath = await savePrivate(
+      `tutor-documents/${user.id}`,
+      file.mimetype,
+      file.buffer,
+    );
 
     const document = await this.prisma.tutorDocument.create({
       data: {
@@ -591,13 +589,40 @@ export class TutorsService {
         uploadedById: user.id,
         type,
         fileName: file.originalname,
-        filePath: stored.publicUrl,
+        filePath,
         mimeType: file.mimetype || 'application/octet-stream',
         fileSizeBytes: file.size,
       },
     });
 
     return this.serializeDocument(document);
+  }
+
+  /** The only way to read an identity document: its owner, or a reviewing admin. */
+  async openDocument(user: AuthenticatedUser, id: string) {
+    const document = await this.prisma.tutorDocument.findFirst({
+      where: { id, deletedAt: null },
+      include: { tutorProfile: { select: { userId: true } } },
+    });
+    const isAdmin =
+      user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
+    // Someone else's document looks exactly like a missing one.
+    if (!document || (!isAdmin && document.tutorProfile.userId !== user.id)) {
+      throw new NotFoundException('document not found');
+    }
+    const path = await storedFilePath(document.filePath);
+    if (document.tutorProfile.userId !== user.id) {
+      await this.prisma.adminAuditLog.create({
+        data: {
+          actorId: user.id,
+          action: AdminAuditAction.DOCUMENT_VIEWED,
+          resourceType: 'tutor_document',
+          resourceId: document.id,
+          metadata: { type: document.type },
+        },
+      });
+    }
+    return { path, mimeType: document.mimeType, fileName: document.fileName };
   }
 
   async listAdminTutors(status?: TutorVerificationStatus) {
@@ -1160,10 +1185,7 @@ export class TutorsService {
       return value;
     }
 
-    const baseUrl = (
-      process.env.API_PUBLIC_URL ??
-      `http://localhost:${process.env.PORT ?? 3001}`
-    ).replace(/\/+$/, '');
+    const baseUrl = apiBaseUrl();
 
     if (value.startsWith('/uploads/')) {
       return `${baseUrl}${value}`;
@@ -1321,7 +1343,8 @@ export class TutorsService {
       type: document.type,
       status: document.status,
       fileName: document.fileName,
-      filePath: this.toPublicUploadUrl(document.filePath) ?? document.filePath,
+      // Never the storage path: a link to the authorised download endpoint.
+      filePath: `${apiBaseUrl()}/api/v1/tutors/documents/${document.id}/file`,
       mimeType: document.mimeType,
       fileSizeBytes: document.fileSizeBytes,
       rejectionReason: document.rejectionReason,

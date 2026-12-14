@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { UserStatus } from '@prisma/client';
 import {
   ConnectedSocket,
   MessageBody,
@@ -11,6 +12,7 @@ import {
 import { Server, Socket } from 'socket.io';
 import { ACCESS_TOKEN_COOKIE } from '../auth/auth.constants';
 import { JwtAccessPayload } from '../auth/types/auth.types';
+import { PrismaService } from '../prisma/prisma.service';
 import { MessagesService } from './messages.service';
 
 type SocketUser = {
@@ -48,6 +50,7 @@ export class MessagesGateway {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly messagesService: MessagesService,
+    private readonly prisma: PrismaService,
   ) {}
 
   async handleConnection(client: AuthenticatedSocket) {
@@ -146,12 +149,15 @@ export class MessagesGateway {
         'local-dev-access-secret',
     });
 
-    return {
-      id: payload.sub,
-      email: payload.email,
-      role: payload.role,
-      status: payload.status,
-    };
+    // The token may outlive the account: same check as the HTTP guard.
+    const user = await this.prisma.user.findFirst({
+      where: { id: payload.sub, deletedAt: null },
+      select: { id: true, email: true, role: true, status: true },
+    });
+    if (!user || user.status === UserStatus.SUSPENDED) {
+      throw new UnauthorizedException('account is not available');
+    }
+    return user;
   }
 
   private readHandshakeToken(client: Socket) {

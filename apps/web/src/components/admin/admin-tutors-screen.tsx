@@ -64,7 +64,7 @@ export function AdminTutorsScreen({ initialState }: { initialState: ScreenState 
   }
 
   return (
-    <AdminLayout active="tutors" searchPlaceholder="Tìm hồ sơ gia sư...">
+    <AdminLayout active="tutors">
       <AdminPage>
         <AdminPageHeader
           actions={

@@ -39,3 +39,10 @@ Thumbs.db
 
 # Temporary Office lock files
 ~$*.docx
+
+# Python speech service
+apps/stt/.venv/
+__pycache__/
+
+# Lesson audio (private; never served statically)
+apps/api/private/

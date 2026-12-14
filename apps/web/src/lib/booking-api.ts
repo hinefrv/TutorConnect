@@ -1,12 +1,14 @@
 import { applyAuthHeaders } from "./auth-storage";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
+import { API_URL } from "@/lib/config";
 
 export type BookingStatus = "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED";
 export type BookingTeachingMode = "ONLINE" | "OFFLINE" | "BOTH";
 
 export type Booking = {
   id: string;
+  viewer: "PARTICIPANT" | "OBSERVER";
+  subject: { id: string; name: string } | null;
+  cancelledBy: "STUDENT" | "TUTOR" | "ADMIN" | "SUPER_ADMIN" | null;
   status: BookingStatus;
   teachingMode: BookingTeachingMode;
   startsAt: string;
@@ -74,10 +76,10 @@ async function request<T>(path: string, token: string, options: RequestInit = {}
   return body as T;
 }
 
-export function createBooking(token: string, availabilitySlotId: string, teachingMode?: Exclude<BookingTeachingMode, "BOTH">, studentNote?: string) {
+export function createBooking(token: string, availabilitySlotId: string, teachingMode?: Exclude<BookingTeachingMode, "BOTH">, studentNote?: string, subjectId?: string) {
   return request<Booking>("/bookings", token, {
     method: "POST",
-    body: JSON.stringify({ availabilitySlotId, teachingMode, studentNote }),
+    body: JSON.stringify({ availabilitySlotId, teachingMode, studentNote, subjectId }),
   });
 }
 

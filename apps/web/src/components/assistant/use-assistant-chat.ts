@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { streamAssistantReply, type ChatTurn } from "@/lib/assistant-api";
+import { streamAssistantReply, type ChatSource, type ChatTurn } from "@/lib/assistant-api";
 import { getAccessToken } from "@/lib/auth-storage";
 import type { PublicTutorCard } from "@/lib/discovery-api";
 
@@ -11,6 +11,7 @@ export type ChatMessage = {
   content: string;
   tutors?: PublicTutorCard[];
   suggestions?: string[];
+  sources?: ChatSource[];
   error?: string;
   notice?: string;
 };
@@ -124,6 +125,8 @@ export function useAssistantChat(owner: string | null, open: boolean, signedIn: 
             reply = { ...reply, content: reply.content + event.text };
           } else if (event.type === "tutors") {
             reply = { ...reply, tutors: event.items };
+          } else if (event.type === "sources") {
+            reply = { ...reply, sources: event.items };
           } else if (event.type === "suggestions") {
             reply = { ...reply, suggestions: event.items };
           } else if (event.type === "error") {

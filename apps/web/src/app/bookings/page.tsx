@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { RoleDashboardShell } from "@/components/layouts/role-dashboard-shell";
+import { FollowedSchedule, FollowedSwitch } from "@/components/learning/followed-view";
 import { Avatar, Button, Card, CardDescription, CardHeader, CardTitle, ConfirmDialog, FeedbackState, Icon, PageHeader, Skeleton, StatusBadge, type StatusTone } from "@/components/ui";
 import { getCurrentUser, type PublicUser } from "@/lib/api";
 import { clearTokens, getAccessToken } from "@/lib/auth-storage";
@@ -80,7 +81,7 @@ function toPaymentMap(items: Payment[]) {
   }, {});
 }
 
-export default function BookingsPage() {
+function OwnBookingsPage() {
   const hasMounted = useHasMounted();
   const router = useRouter();
   const [user, setUser] = useState<PublicUser | null>(null);
@@ -429,4 +430,8 @@ function BookingsSkeleton() {
       </div>
     </main>
   );
+}
+
+export default function BookingsPage() {
+  return <FollowedSwitch followed={<FollowedSchedule />} own={<OwnBookingsPage />} />;
 }

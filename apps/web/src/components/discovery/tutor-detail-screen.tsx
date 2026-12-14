@@ -22,14 +22,13 @@ import {
 import { useAuthStore } from "@/lib/auth-store";
 import { useHasMounted } from "@/lib/use-has-mounted";
 import { Button, Dialog, FeedbackState, Icon, Skeleton } from "@/components/ui";
+import { API_ORIGIN } from "@/lib/config";
 
 type DetailState = "loading" | "ready" | "not-found" | "error";
 
-const API_ASSET_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1").replace(/\/api\/v1\/?$/, "");
-
 function resolveImageSrc(src?: string | null) {
   if (!src) return "";
-  if (src.startsWith("/uploads/")) return `${API_ASSET_ORIGIN}${src}`;
+  if (src.startsWith("/uploads/")) return `${API_ORIGIN}${src}`;
   return src;
 }
 
@@ -129,6 +128,7 @@ export function TutorDetailScreen({ id }: { id: string }) {
   const [selectedSlotIds, setSelectedSlotIds] = useState<string[]>([]);
   const [showBookingConfirm, setShowBookingConfirm] = useState(false);
   const [createdBookingId, setCreatedBookingId] = useState("");
+  const [selectedSubjectId, setSelectedSubjectId] = useState("");
   const [selectedTeachingMode, setSelectedTeachingMode] = useState<Exclude<BookingTeachingMode, "BOTH">>("ONLINE");
   const [studentNote, setStudentNote] = useState("");
   const [selectedReviewBookingId, setSelectedReviewBookingId] = useState("");
@@ -182,7 +182,7 @@ export function TutorDetailScreen({ id }: { id: string }) {
       const createdBookings = [];
       const trimmedNote = studentNote.trim() || undefined;
       for (const slotId of selectedSlotIds) {
-        const booking = await createBooking(auth.token, slotId, selectedTeachingMode, trimmedNote);
+        const booking = await createBooking(auth.token, slotId, selectedTeachingMode, trimmedNote, selectedSubjectId || undefined);
         createdBookings.push(booking);
       }
       setBookingMessage(
@@ -610,6 +610,8 @@ export function TutorDetailScreen({ id }: { id: string }) {
 
       {showBookingConfirm && tutor && selectedSlots.length ? (
         <BookingConfirmModal
+          onSubjectChange={setSelectedSubjectId}
+          subjectId={selectedSubjectId}
           busy={isBooking}
           mode={selectedTeachingMode}
           onCancel={() => setShowBookingConfirm(false)}
@@ -858,9 +860,14 @@ function BookingPanel({
         <p className="rounded-lg bg-[var(--surface-container)] p-3 text-sm text-[var(--on-surface)]">
           {bookingMessage}
           {createdBookingId ? (
-            <Link className="ml-2 font-medium text-[var(--primary)] underline-offset-4 hover:underline" href={`/bookings/${createdBookingId}`}>
-              Xem lịch học
-            </Link>
+            <>
+              <Link className="ml-2 font-medium text-[var(--primary)] underline-offset-4 hover:underline" href={`/bookings/${createdBookingId}`}>
+                Xem lịch học
+              </Link>
+              <Link className="ml-3 font-medium text-[var(--primary)] underline-offset-4 hover:underline" href="/dashboard">
+                Mở Góc học tập
+              </Link>
+            </>
           ) : null}
         </p>
       ) : null}
@@ -912,10 +919,14 @@ function BookingConfirmModal({
   mode,
   onCancel,
   onConfirm,
+  onSubjectChange,
   slots,
   studentNote,
+  subjectId,
   tutor,
 }: {
+  onSubjectChange: (value: string) => void;
+  subjectId: string;
   busy: boolean;
   mode: Exclude<BookingTeachingMode, "BOTH">;
   onCancel: () => void;
@@ -945,6 +956,19 @@ function BookingConfirmModal({
           <p className="mt-1 text-lg font-semibold text-[var(--on-surface)]">{tutor.fullName}</p>
           <p className="text-sm text-[var(--on-surface-variant)]">{teachingModeLabel(mode)}</p>
         </div>
+        {tutor.subjects.length ? (
+          <label className="block text-sm font-medium">
+            Môn học
+            <select className="mt-1 w-full rounded-lg border border-[var(--outline-variant)] bg-white px-3 py-2" onChange={(event) => onSubjectChange(event.target.value)} value={subjectId}>
+              <option value="">Trao đổi với gia sư sau</option>
+              {[...new Map(tutor.subjects.map((item) => [item.subject.id, item.subject.name]))].map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <div className="max-h-56 space-y-2 overflow-y-auto rounded-xl bg-[var(--surface)] p-4">
           {orderedSlots.map((slot) => {
             const startsAt = new Date(slot.startsAt);

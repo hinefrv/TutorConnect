@@ -1,133 +1,87 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, RequestMethod } from '@nestjs/common';
+import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
+import { ROLES_KEY } from '../auth/decorators/roles.decorator';
 
+// Nest keeps route information under these metadata keys.
+const PATH = 'path';
+const METHOD = 'method';
+const GUARDS = '__guards__';
+
+type Target = new (...args: unknown[]) => unknown;
+type Handler = (...args: unknown[]) => unknown;
+
+/**
+ * The route list is read from the running controllers, so it cannot fall behind
+ * the code. It says who may call each route; checks on individual records
+ * (ownership, family permissions) live in the services.
+ */
 @Controller('docs')
 export class DocsController {
+  constructor(
+    private readonly discovery: DiscoveryService,
+    private readonly scanner: MetadataScanner,
+    private readonly reflector: Reflector,
+  ) {}
+
   @Get('openapi.json')
   openApi() {
+    const paths: Record<string, Record<string, object>> = {};
+    for (const wrapper of this.discovery.getControllers()) {
+      const instance = wrapper.instance as object | null;
+      const type = wrapper.metatype as Target | null;
+      if (!instance || !type) continue;
+      const prototype = Object.getPrototypeOf(instance) as Record<
+        string,
+        Handler
+      >;
+      const tag = type.name.replace(/Controller$/, '');
+      for (const name of this.scanner.getAllMethodNames(prototype)) {
+        const handler = prototype[name];
+        const method = this.reflector.get<RequestMethod>(METHOD, handler);
+        if (method === undefined) continue;
+        const path = [type, handler]
+          .flatMap((target) =>
+            String(this.reflector.get<string>(PATH, target) ?? '').split('/'),
+          )
+          .filter(Boolean)
+          .map((part) => part.replace(/^:(.+)$/, '{$1}'))
+          .join('/');
+        const guards = [type, handler].flatMap(
+          (target) => this.reflector.get<Target[]>(GUARDS, target) ?? [],
+        );
+        const names = guards.map((guard) => guard.name);
+        const roles = this.reflector.getAllAndOverride<string[] | undefined>(
+          ROLES_KEY,
+          [handler, type],
+        );
+        const access = roles?.length
+          ? roles.join(', ')
+          : names.includes('JwtAuthGuard')
+            ? 'signed-in'
+            : names.includes('OptionalJwtAuthGuard')
+              ? 'public, more when signed in'
+              : 'public';
+        paths[`/${path}`] ??= {};
+        paths[`/${path}`][RequestMethod[method].toLowerCase()] = {
+          tags: [tag],
+          operationId: `${tag}.${name}`,
+          security: names.includes('JwtAuthGuard') ? [{ bearer: [] }] : [],
+          'x-access': access,
+          'x-rate-limited': names.includes('RateLimitGuard'),
+          responses: { default: { description: 'JSON' } },
+        };
+      }
+    }
     return {
       openapi: '3.0.0',
-      info: {
-        title: 'TutorConnect API',
-        version: '0.1.0',
-      },
+      info: { title: 'TutorConnect API', version: '0.1.0' },
       servers: [{ url: '/api/v1' }],
-      paths: {
-        '/auth/register': {
-          post: { tags: ['Auth'], summary: 'Register student or tutor' },
-        },
-        '/auth/login': {
-          post: { tags: ['Auth'], summary: 'Login and receive JWT tokens' },
-        },
-        '/auth/me': {
-          get: { tags: ['Auth'], summary: 'Get current authenticated user' },
-        },
-        '/subjects': {
-          get: { tags: ['Subjects'], summary: 'List active subjects' },
-        },
-        '/tutors/search': {
-          get: { tags: ['Tutors'], summary: 'Search public approved tutors' },
-        },
-        '/tutors/{id}': {
-          get: { tags: ['Tutors'], summary: 'Get public tutor detail' },
-        },
-        '/tutors/{id}/availability': {
-          get: { tags: ['Tutors'], summary: 'Get public tutor availability' },
-        },
-        '/tutors/me': {
-          get: { tags: ['Tutor Profile'], summary: 'Get my tutor profile' },
-          post: { tags: ['Tutor Profile'], summary: 'Create my tutor profile' },
-          patch: {
-            tags: ['Tutor Profile'],
-            summary: 'Update my tutor profile',
-          },
-        },
-        '/tutors/me/avatar': {
-          post: { tags: ['Tutor Profile'], summary: 'Upload tutor avatar' },
-        },
-        '/tutors/documents/upload': {
-          post: {
-            tags: ['Tutor Profile'],
-            summary: 'Upload tutor verification document',
-          },
-        },
-        '/tutors/me/submit-verification': {
-          post: {
-            tags: ['Tutor Profile'],
-            summary: 'Submit tutor profile for review',
-          },
-        },
-        '/admin/tutors': {
-          get: {
-            tags: ['Admin'],
-            summary: 'List tutor profiles for moderation',
-          },
-        },
-        '/admin/tutors/{id}': {
-          get: {
-            tags: ['Admin'],
-            summary: 'Get tutor profile moderation detail',
-          },
-        },
-        '/admin/tutors/{id}/approve': {
-          patch: { tags: ['Admin'], summary: 'Approve tutor profile' },
-        },
-        '/admin/tutors/{id}/reject': {
-          patch: { tags: ['Admin'], summary: 'Reject tutor profile' },
-        },
-        '/admin/bookings': {
-          get: {
-            tags: ['Admin'],
-            summary: 'List all bookings for admin operations',
-          },
-        },
-        '/admin/payments': {
-          get: {
-            tags: ['Admin'],
-            summary: 'List all payments for admin operations',
-          },
-        },
-        '/bookings': {
-          post: {
-            tags: ['Bookings'],
-            summary: 'Create booking from an availability slot',
-          },
-        },
-        '/bookings/me': {
-          get: { tags: ['Bookings'], summary: 'List current user bookings' },
-        },
-        '/bookings/{id}': {
-          get: { tags: ['Bookings'], summary: 'Get booking detail' },
-        },
-        '/bookings/{id}/cancel': {
-          patch: { tags: ['Bookings'], summary: 'Cancel booking' },
-        },
-        '/payments': {
-          post: {
-            tags: ['Payments'],
-            summary: 'Create a payment for a booking',
-          },
-        },
-        '/payments/me': {
-          get: { tags: ['Payments'], summary: 'List current user payments' },
-        },
-        '/payments/{id}': {
-          get: { tags: ['Payments'], summary: 'Get a payment detail' },
-        },
-        '/payments/{id}/mock-confirm': {
-          patch: { tags: ['Payments'], summary: 'Mark mock payment as paid' },
-        },
-        '/messages/conversations': {
-          get: { tags: ['Messages'], summary: 'List conversations' },
-          post: {
-            tags: ['Messages'],
-            summary: 'Create or get booking conversation',
-          },
-        },
-        '/messages/conversations/{id}/messages': {
-          get: { tags: ['Messages'], summary: 'List messages' },
-          post: { tags: ['Messages'], summary: 'Send message' },
+      components: {
+        securitySchemes: {
+          bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
         },
       },
+      paths,
     };
   }
 }

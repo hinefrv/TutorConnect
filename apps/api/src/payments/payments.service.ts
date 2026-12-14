@@ -18,7 +18,7 @@ import { AuthenticatedUser } from '../auth/types/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
-import { calculatePaymentSplit } from './payment-policy';
+import { calculatePaymentSplit, platformFeeRate } from './payment-policy';
 
 const paymentInclude = {
   booking: {
@@ -94,7 +94,10 @@ export class PaymentsService {
       include: paymentInclude,
     });
 
-    const split = calculatePaymentSplit(amount);
+    const split = calculatePaymentSplit(
+      amount,
+      await platformFeeRate(this.prisma),
+    );
 
     if (existingPayment) {
       if (existingPayment.status === PaymentStatus.PENDING) {
@@ -130,7 +133,9 @@ export class PaymentsService {
       throw new BadRequestException('booking payment cannot be restarted');
     }
 
-    const payment = await this.prisma.payment.create({
+    // One payment per booking: a second click that loses the race gets the first.
+    await this.prisma.payment.createMany({
+      skipDuplicates: true,
       data: {
         bookingId: booking.id,
         payerId: user.id,
@@ -143,6 +148,9 @@ export class PaymentsService {
         providerTxnRef: `MOCK-${randomUUID()}`,
         checkoutUrl: `/dashboard?payment=mock&bookingId=${booking.id}`,
       },
+    });
+    const payment = await this.prisma.payment.findUniqueOrThrow({
+      where: { bookingId: booking.id },
       include: paymentInclude,
     });
 

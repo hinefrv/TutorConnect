@@ -6,12 +6,11 @@ import { useEffect, useState } from "react";
 import { DashboardShell, Icon } from "@/components/tutor/dashboard-shell";
 import { getAccessToken } from "@/lib/auth-storage";
 import { getMyTutorProfile, type TutorDocument, type TutorProfile, type TutorVerificationStatus } from "@/lib/tutor-api";
-
-const API_ASSET_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1").replace(/\/api\/v1\/?$/, "");
+import { API_ORIGIN } from "@/lib/config";
 
 function resolveUploadUrl(value?: null | string) {
   if (!value) return "";
-  if (value.startsWith("/uploads/")) return `${API_ASSET_ORIGIN}${value}`;
+  if (value.startsWith("/uploads/")) return `${API_ORIGIN}${value}`;
   return value;
 }
 

@@ -1,109 +1,112 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { BrandLogo } from "@/components/brand-logo";
-import { NotificationBell } from "@/components/notifications/notification-bell";
-import { Avatar, Icon } from "@/components/ui";
-import { getCurrentUser, type PublicUser } from "@/lib/api";
-import { clearTokens, getAccessToken } from "@/lib/auth-storage";
-import { getMyTutorProfile } from "@/lib/tutor-api";
+import { AccountMenu, useSession } from "@/components/marketplace/account-menu";
+import { Icon } from "@/components/ui";
+
+const links = [
+  { label: "Tìm gia sư", href: "/tutors" },
+  { label: "Môn học", href: "#subjects" },
+  { label: "Cách hoạt động", href: "#how-it-works" },
+  { label: "Trở thành gia sư", href: "#resources" },
+];
+
+function subscribeScroll(onChange: () => void) {
+  window.addEventListener("scroll", onChange, { passive: true });
+  return () => window.removeEventListener("scroll", onChange);
+}
 
 export function LandingHeader() {
-  const [user, setUser] = useState<PublicUser | null>(null);
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const [sessionState, setSessionState] = useState<"checking" | "guest" | "user">("checking");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const scrolled = useSyncExternalStore(subscribeScroll, () => window.scrollY > 24, () => false);
+  const session = useSession();
 
-  useEffect(() => {
-    const token = getAccessToken();
-
-    if (!token) {
-      queueMicrotask(() => setSessionState("guest"));
-      return;
-    }
-
-    getCurrentUser(token)
-      .then((result) => {
-        setUser(result.user);
-        setSessionState("user");
-        if (result.user.role === "TUTOR") {
-          return getMyTutorProfile(token).then((profile) => setAvatarUrl(profile.avatarUrl)).catch(() => undefined);
-        }
-        return undefined;
-      })
-      .catch(() => {
-        clearTokens();
-        setUser(null);
-        setAvatarUrl(null);
-        setSessionState("guest");
-      });
-  }, []);
-
-  const dashboardHref = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN" ? "/admin/dashboard" : user?.role === "TUTOR" ? "/tutor/dashboard" : "/dashboard";
+  const solid = scrolled || menuOpen;
+  const iconButton = `relative h-10 w-10 items-center justify-center rounded-full transition-colors ${
+    solid ? "text-[var(--on-surface-variant)] hover:bg-[var(--surface-container)]" : "text-white hover:bg-white/15"
+  }`;
 
   return (
-    <header className="sticky top-0 z-[var(--z-sticky)] border-b border-[var(--outline-variant)] bg-[var(--surface)]/95 backdrop-blur-xs">
-      <div className="mx-auto flex min-h-[72px] w-full max-w-[1280px] items-center justify-between gap-6 px-5 sm:px-8 lg:px-20">
-        <BrandLogo />
+    <header
+      className={`fixed inset-x-0 top-0 z-[var(--z-sticky)] border-b transition-[background-color,border-color,box-shadow] duration-300 ${
+        solid
+          ? "border-[var(--outline-variant)] bg-[var(--surface)]/95 shadow-[var(--shadow-raised)] backdrop-blur-md"
+          : "border-transparent bg-transparent"
+      }`}
+      onKeyDown={(event) => event.key === "Escape" && setMenuOpen(false)}
+    >
+      <div className={`home-container flex items-center justify-between gap-4 transition-[min-height] duration-300 ${scrolled ? "min-h-16" : "min-h-[80px]"}`}>
+        <span className={solid ? "" : "[&_*]:!text-white"}>
+          <BrandLogo />
+        </span>
 
         <nav aria-label="Điều hướng trang chủ" className="hidden items-center gap-8 md:flex">
-          <Link
-            className="py-1 text-sm font-medium text-[var(--on-surface-variant)] transition-colors duration-[var(--duration-base)] hover:text-[var(--on-surface)]"
-            href="/tutors"
-          >
-            Tìm gia sư
-          </Link>
-          <a
-            className="py-1 text-sm font-medium text-[var(--on-surface-variant)] transition-colors duration-[var(--duration-base)] hover:text-[var(--on-surface)]"
-            href="#how-it-works"
-          >
-            Cách hoạt động
-          </a>
-          <a
-            className="py-1 text-sm font-medium text-[var(--on-surface-variant)] transition-colors duration-[var(--duration-base)] hover:text-[var(--on-surface)]"
-            href="#resources"
-          >
-            Trở thành gia sư
-          </a>
+          {links.map((link) => (
+            <Link
+              className={`relative py-1 text-sm font-medium after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:origin-left after:scale-x-0 after:rounded-full after:bg-[var(--home-gold)] after:transition-transform hover:after:scale-x-100 ${
+                solid ? "text-[var(--on-surface)]" : "text-white"
+              }`}
+              href={link.href}
+              key={link.href}
+            >
+              {link.label}
+            </Link>
+          ))}
         </nav>
 
-        <div className="flex items-center gap-4 sm:gap-6">
-          {sessionState === "user" && user ? (
-            <>
-              <NotificationBell buttonClassName="relative hidden h-10 w-10 items-center justify-center rounded-full text-[var(--on-surface-variant)] transition-colors hover:bg-[var(--surface-container)] hover:text-[var(--primary)] md:inline-flex" />
-              <Link
-                aria-label="Tin nhắn"
-                className="hidden h-10 w-10 items-center justify-center rounded-full text-[var(--on-surface-variant)] transition-colors hover:bg-[var(--surface-container)] hover:text-[var(--primary)] md:inline-flex"
-                href="/messages"
-              >
-                <Icon className="text-[20px]" name="chat_bubble_outline" />
-              </Link>
-              <Link
-                className="flex items-center gap-2 rounded-full border border-[var(--outline-variant)] bg-white py-1 pl-1 pr-3 transition-colors hover:border-[var(--outline)]"
-                href={dashboardHref}
-              >
-                <Avatar name={user.fullName} size="sm" src={avatarUrl} />
-                <span className="hidden max-w-28 truncate text-sm font-medium text-[var(--on-surface)] lg:inline">{user.fullName}</span>
-              </Link>
-            </>
-          ) : (
+        <div className="flex items-center gap-2 sm:gap-3">
+          {session.state === "user" ? (
+            <AccountMenu iconButtonClassName={iconButton} session={session} />
+          ) : session.state === "guest" ? (
             <>
               <Link
-                className="text-sm font-medium text-[var(--on-surface)] transition-colors duration-[var(--duration-base)] hover:text-[var(--primary)]"
+                className={`whitespace-nowrap px-1 py-2 text-sm font-semibold sm:px-2 ${solid ? "text-[var(--on-surface)]" : "text-white"}`}
                 href="/auth/login"
               >
                 Đăng nhập
               </Link>
               <Link
-                className="inline-flex items-center justify-center whitespace-nowrap rounded-full bg-[var(--primary)] px-6 py-2 text-sm font-medium text-[var(--on-primary)] transition-colors duration-[var(--duration-base)] hover:bg-[var(--primary-container)]"
+                className={`hidden whitespace-nowrap rounded-full px-5 py-2.5 text-sm font-semibold transition hover:-translate-y-0.5 sm:inline-flex ${
+                  solid ? "bg-[var(--primary)] text-white" : "bg-white text-[var(--primary)]"
+                }`}
                 href="/register"
               >
                 Đăng ký
               </Link>
             </>
-          )}
+          ) : null}
+          <button
+            aria-controls="home-menu"
+            aria-expanded={menuOpen}
+            aria-label={menuOpen ? "Đóng menu" : "Mở menu"}
+            className={`inline-flex md:hidden ${iconButton}`}
+            onClick={() => setMenuOpen((value) => !value)}
+            type="button"
+          >
+            <Icon name={menuOpen ? "close" : "menu"} />
+          </button>
         </div>
       </div>
+
+      {menuOpen ? (
+        <nav aria-label="Menu di động" className="home-container flex flex-col pb-4 md:hidden" id="home-menu">
+          {[
+            ...links,
+            ...(session.state === "user" ? [] : [{ label: "Đăng ký", href: "/register" }]),
+          ].map((link) => (
+            <Link
+              className="border-t border-[var(--outline-variant)] py-3.5 text-[15px] font-medium text-[var(--on-surface)]"
+              href={link.href}
+              key={link.href}
+              onClick={() => setMenuOpen(false)}
+            >
+              {link.label}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
     </header>
   );
 }

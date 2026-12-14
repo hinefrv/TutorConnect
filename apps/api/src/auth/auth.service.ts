@@ -11,6 +11,7 @@ import { User, UserRole, UserStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomInt, randomUUID } from 'crypto';
 import { EmailService } from '../email/email.service';
+import { recordSystemEvent } from '../common/system-events';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
@@ -119,7 +120,19 @@ export class AuthService {
       },
     });
 
-    if (!user?.passwordHash) {
+    // The password is checked before the account status, so that only someone
+    // who knows it learns that an account exists or is suspended.
+    const passwordMatches =
+      !!user?.passwordHash &&
+      (await bcrypt.compare(dto.password, user.passwordHash));
+
+    if (!user || !passwordMatches) {
+      await recordSystemEvent(this.prisma, {
+        kind: 'LOGIN_FAILED',
+        status: 401,
+        userId: user?.id,
+        message: user ? 'wrong password' : 'unknown account',
+      });
       throw new UnauthorizedException('invalid email or password');
     }
 
@@ -132,15 +145,6 @@ export class AuthService {
       !user.emailVerifiedAt
     ) {
       throw new ForbiddenException('email verification required');
-    }
-
-    const passwordMatches = await bcrypt.compare(
-      dto.password,
-      user.passwordHash,
-    );
-
-    if (!passwordMatches) {
-      throw new UnauthorizedException('invalid email or password');
     }
 
     const tokens = await this.issueTokens(user);

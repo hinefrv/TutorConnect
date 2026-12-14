@@ -11,6 +11,7 @@ import { clearTokens, getAccessToken, isCookieSessionToken } from "@/lib/auth-st
 import { Conversation, deleteMessageForMe, getConversations, getMessages, hideConversation, Message, MessageAttachment, recallMessage, sendMessageWithAttachments } from "@/lib/message-api";
 import { createSearchMatcher } from "@/lib/search-text";
 import { useHasMounted } from "@/lib/use-has-mounted";
+import { API_ORIGIN } from "@/lib/config";
 
 type PendingDialog =
   | { message: Message; type: "delete-message" | "recall-message" }
@@ -48,11 +49,11 @@ function formatTime(value: string) {
 }
 
 function socketUrl() {
-  return (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1").replace(/\/api\/v1\/?$/, "");
+  return API_ORIGIN;
 }
 
 function uploadUrl(url: string) {
-  if (url.startsWith("/uploads/")) return `${socketUrl()}${url}`;
+  if (url.startsWith("/uploads/") || url.startsWith("/api/")) return `${socketUrl()}${url}`;
   return url;
 }
 

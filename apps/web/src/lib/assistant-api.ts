@@ -1,12 +1,22 @@
 import { applyAuthHeaders, getAccessToken } from "./auth-storage";
 import type { PublicTutorCard } from "./discovery-api";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
+import { API_URL } from "@/lib/config";
 
 export type ChatTurn = {
   role: "user" | "assistant";
   content: string;
   tutorIds?: string[];
+};
+
+/** A passage an answer relies on, with where to read or hear it again. */
+export type ChatSource = {
+  n: number;
+  kind: "TRANSCRIPT" | "JOURNAL" | "NOTE" | "DOCUMENT";
+  title: string;
+  where: string;
+  snippet: string;
+  bookingId: string | null;
+  linkId: string | null;
 };
 
 export type AssistantEvent =
@@ -15,6 +25,7 @@ export type AssistantEvent =
   | { type: "delta"; text: string }
   | { type: "tutors"; items: PublicTutorCard[] }
   | { type: "suggestions"; items: string[] }
+  | { type: "sources"; items: ChatSource[] }
   | { type: "error"; message: string }
   | { type: "done" };
 
@@ -44,6 +55,10 @@ export async function streamAssistantReply(
   });
 
   if (!response.ok || !response.body) {
+    // A used-up allowance and the monthly budget explain themselves; sending
+    // too fast and the address limit do not.
+    const reason = ((await response.json().catch(() => null)) as { message?: string } | null)?.message;
+    if (response.status === 429 && reason?.includes("AI")) throw new Error(reason);
     throw new Error(
       response.status === 429
         ? "Bạn gửi hơi nhanh. Đợi khoảng một phút rồi thử lại nhé."

@@ -1,16 +1,36 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { AdminAlert, AdminPage, AdminPageHeader, BookingStatusBadge, PaymentStatusBadge, PayoutStatusBadge } from "@/components/admin/admin-ui";
-import { Avatar, Card, CardDescription, CardHeader, CardTitle, FeedbackState, Icon, Skeleton } from "@/components/ui";
-import { AdminBooking, getAdminBookings } from "@/lib/admin-api";
+import { useEffect, useState } from "react";
+import { AdminActionDialog, AdminAlert, AdminPage, AdminPageHeader, BookingStatusBadge, PaymentStatusBadge, PayoutStatusBadge } from "@/components/admin/admin-ui";
+import { Avatar, Button, Card, CardDescription, CardHeader, CardTitle, FeedbackState, Icon, Skeleton } from "@/components/ui";
+import { AdminBooking, cancelAdminBooking, getAdminBooking } from "@/lib/admin-api";
 import { getAccessToken } from "@/lib/auth-storage";
 
 export function AdminBookingDetailScreen({ bookingId }: { bookingId: string }) {
-  const [bookings, setBookings] = useState<AdminBooking[]>([]);
+  const [booking, setBooking] = useState<AdminBooking | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function handleCancel() {
+    const token = getAccessToken();
+    if (!token) return;
+    setBusy(true);
+    setError("");
+    try {
+      await cancelAdminBooking(token, bookingId, reason.trim());
+      setBooking(await getAdminBooking(token, bookingId));
+      setReason("");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Không thể hủy lịch.");
+    } finally {
+      setCancelOpen(false);
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -19,10 +39,10 @@ export function AdminBookingDetailScreen({ bookingId }: { bookingId: string }) {
       .then(async () => {
         const token = getAccessToken();
         if (!token) throw new Error("Bạn cần đăng nhập bằng tài khoản admin.");
-        return getAdminBookings(token);
+        return getAdminBooking(token, bookingId);
       })
-      .then((items) => {
-        if (!cancelled) setBookings(items);
+      .then((item) => {
+        if (!cancelled) setBooking(item);
       })
       .catch((requestError) => {
         if (!cancelled) setError(requestError instanceof Error ? requestError.message : "Không thể tải booking.");
@@ -34,9 +54,8 @@ export function AdminBookingDetailScreen({ bookingId }: { bookingId: string }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [bookingId]);
 
-  const booking = useMemo(() => bookings.find((item) => item.id === bookingId) || null, [bookingId, bookings]);
 
   return (
     <AdminPage className="max-w-none">
@@ -72,6 +91,28 @@ export function AdminBookingDetailScreen({ bookingId }: { bookingId: string }) {
         />
       ) : (
         <>
+          {booking.overdue ? <AdminAlert>Buổi này đã quá giờ mà chưa được xác nhận hoặc chưa thanh toán.</AdminAlert> : null}
+          {booking.status === "PENDING" || booking.status === "CONFIRMED" ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-[var(--on-surface-variant)]">Hỗ trợ vận hành: hủy lịch thay người dùng. Khoản đã thanh toán được hoàn lại.</p>
+              <Button onClick={() => setCancelOpen(true)} variant="danger">
+                Hủy lịch
+              </Button>
+            </div>
+          ) : null}
+          <AdminActionDialog
+            busy={busy}
+            confirmLabel="Hủy lịch"
+            description="Cả học viên và gia sư được thông báo. Thao tác được ghi vào nhật ký."
+            note={reason}
+            noteLabel="Lý do hủy"
+            noteRequired
+            onCancel={() => setCancelOpen(false)}
+            onConfirm={handleCancel}
+            onNoteChange={setReason}
+            open={cancelOpen}
+            title="Hủy lịch học này?"
+          />
           <section className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(320px,.8fr)]">
             <Card>
               <CardHeader

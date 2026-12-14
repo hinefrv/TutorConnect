@@ -17,6 +17,8 @@ import { AccountService } from './account.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 
+import { UPLOAD_LIMITS } from '../common/send-private-file';
+
 type AuthenticatedRequest = Request & {
   user: AuthenticatedUser;
 };
@@ -35,7 +37,7 @@ export class AccountController {
   }
 
   @Post('avatar')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor('file', UPLOAD_LIMITS))
   uploadAvatar(
     @Req() request: AuthenticatedRequest,
     @UploadedFile() file: MultipartFile,

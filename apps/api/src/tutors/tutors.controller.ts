@@ -10,21 +10,25 @@ import {
   UploadedFile,
   UseGuards,
   UseInterceptors,
+  Res,
+  ParseUUIDPipe,
+  Param,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { Request } from 'express';
+import type { Request, Response } from 'express';
 import { ParseEnumPipe } from '@nestjs/common';
 import { TutorDocumentType } from '@prisma/client';
 import { AuthenticatedUser } from '../auth/types/auth.types';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { TutorsService } from './tutors.service';
-import { UploadUrlDto } from './dto/upload-url.dto';
 import { UpsertTutorProfileDto } from './dto/upsert-tutor-profile.dto';
 import {
   CreateAvailabilitySlotDto,
   DeleteAvailabilitySlotDto,
   MyTutorAvailabilityQueryDto,
 } from './dto/tutor-availability.dto';
+
+import { UPLOAD_LIMITS, sendPrivateFile } from '../common/send-private-file';
 
 type AuthenticatedRequest = Request & {
   user: AuthenticatedUser;
@@ -97,16 +101,20 @@ export class TutorsController {
     return this.tutorsService.getMyDocuments(request.user);
   }
 
-  @Post('documents/upload-url')
-  createUploadUrl(
+  @Get('documents/:id/file')
+  async downloadDocument(
     @Req() request: AuthenticatedRequest,
-    @Body() dto: UploadUrlDto,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() response: Response,
   ) {
-    return this.tutorsService.createUploadUrl(request.user, dto);
+    sendPrivateFile(
+      response,
+      await this.tutorsService.openDocument(request.user, id),
+    );
   }
 
   @Post('me/avatar')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor('file', UPLOAD_LIMITS))
   uploadAvatar(
     @Req() request: AuthenticatedRequest,
     @UploadedFile() file: MultipartFile,
@@ -115,7 +123,7 @@ export class TutorsController {
   }
 
   @Post('documents/upload')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor('file', UPLOAD_LIMITS))
   uploadDocument(
     @Req() request: AuthenticatedRequest,
     @Body('type', new ParseEnumPipe(TutorDocumentType)) type: TutorDocumentType,

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { RoleDashboardShell } from "@/components/layouts/role-dashboard-shell";
+import { FollowedSwitch, FollowedTuition } from "@/components/learning/followed-view";
 import {
   Avatar,
   Button,
@@ -80,7 +81,7 @@ function normalizeMoneyInput(value: string) {
   return value.replace(/[.,\s]/g, "");
 }
 
-export default function PaymentsPage() {
+function OwnPaymentsPage() {
   const hasMounted = useHasMounted();
   const router = useRouter();
   const [user, setUser] = useState<PublicUser | null>(null);
@@ -678,4 +679,8 @@ function PaymentsSkeleton() {
       </div>
     </main>
   );
+}
+
+export default function PaymentsPage() {
+  return <FollowedSwitch followed={<FollowedTuition />} own={<OwnPaymentsPage />} />;
 }

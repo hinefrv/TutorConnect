@@ -1,7 +1,8 @@
+
+import { API_URL } from "@/lib/config";
 const ACCESS_TOKEN_KEY = "tbp_access_token";
 const REFRESH_TOKEN_KEY = "tbp_refresh_token";
 const AUTH_CHANGED_EVENT = "tbp_auth_changed";
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
 const COOKIE_SESSION_TOKEN = "__cookie_session__";
 
 function notifyAuthChanged() {

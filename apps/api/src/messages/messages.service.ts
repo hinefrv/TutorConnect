@@ -11,6 +11,7 @@ import {
   MultipartFile,
   saveUploadFile,
 } from '../common/file-storage';
+import { storedFilePath } from '../common/stored-files';
 import { PrismaService } from '../prisma/prisma.service';
 
 const conversationInclude = {
@@ -185,6 +186,26 @@ export class MessagesService {
     });
 
     return messages.map((message) => this.serializeMessage(message, user.id));
+  }
+
+  /** Attachments follow the message: participants only, and gone once recalled. */
+  async openAttachment(user: AuthenticatedUser, id: string) {
+    const attachment = await this.prisma.messageAttachment.findFirst({
+      where: {
+        id,
+        message: {
+          deletedAt: null,
+          deletions: { none: { userId: user.id } },
+          conversation: { participants: { some: { userId: user.id } } },
+        },
+      },
+    });
+    if (!attachment) throw new NotFoundException('attachment not found');
+    return {
+      path: await storedFilePath(attachment.url),
+      mimeType: attachment.mimeType,
+      fileName: attachment.fileName,
+    };
   }
 
   async sendMessage(
@@ -591,7 +612,7 @@ export class MessagesService {
   ) {
     return {
       id: attachment.id,
-      url: attachment.url,
+      url: `/api/v1/messages/attachments/${attachment.id}`,
       fileName: attachment.fileName,
       mimeType: attachment.mimeType,
       size: attachment.size,

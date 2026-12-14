@@ -38,6 +38,8 @@ export class AssistantController {
     @Res() response: Response,
   ) {
     this.assistant.assertAvailable();
+    // Switches, limits and budget also answer with a real status.
+    const session = await this.assistant.open(request.user || null);
 
     const disconnected = new AbortController();
     response.on('close', () => disconnected.abort());
@@ -50,6 +52,7 @@ export class AssistantController {
     await this.assistant.chat(
       dto.messages,
       request.user || null,
+      session,
       (event) => {
         if (!response.writableEnded) {
           response.write(`data: ${JSON.stringify(event)}\n\n`);

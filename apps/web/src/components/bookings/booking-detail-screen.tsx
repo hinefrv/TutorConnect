@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { RoleDashboardShell } from "@/components/layouts/role-dashboard-shell";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Avatar, Button, Card, CardDescription, CardHeader, CardTitle, Dialog, FeedbackState, Icon, Skeleton, StatusBadge } from "@/components/ui";
@@ -46,6 +47,7 @@ function durationMinutes(booking: Booking) {
 }
 
 function bookingSubject(booking: Booking) {
+  if (booking.subject) return booking.subject.name;
   return booking.tutor.headline?.split("-")[0]?.trim() || "Buổi học TutorConnect";
 }
 
@@ -304,12 +306,19 @@ export function BookingDetailScreen({ id }: { id: string }) {
 
   const paid = payment?.status === "PAID";
   const refunded = payment?.status === "REFUNDED";
-  const canCancel = booking.status !== "CANCELLED" && booking.status !== "COMPLETED";
+  // Someone following a learner can read the lesson but not act on it.
+  const isObserver = booking.viewer === "OBSERVER";
+  const started = new Date(booking.startsAt) <= new Date();
+  const canCancel =
+    !isObserver &&
+    booking.status !== "CANCELLED" &&
+    booking.status !== "COMPLETED" &&
+    !(role === "STUDENT" && booking.status === "CONFIRMED" && started);
   const canConfirm = role === "TUTOR" && booking.status === "PENDING";
-  const canPay = role === "STUDENT" && booking.status === "CONFIRMED" && (!payment || payment.status === "PENDING");
+  const canPay = !isObserver && role === "STUDENT" && booking.status === "CONFIRMED" && !started && (!payment || payment.status === "PENDING");
   const canComplete = role === "TUTOR" && paid && booking.status === "CONFIRMED" && new Date(booking.startsAt) <= new Date();
-  const canReview = role === "STUDENT" && booking.status === "COMPLETED" && !review;
-  const showStudentReview = role === "STUDENT" && booking.status === "COMPLETED";
+  const canReview = !isObserver && role === "STUDENT" && booking.status === "COMPLETED" && !review;
+  const showStudentReview = !isObserver && role === "STUDENT" && booking.status === "COMPLETED";
   const showCompleteAction = role === "TUTOR" && (booking.status === "CONFIRMED" || booking.status === "COMPLETED");
   const completeReason = getCompleteUnavailableReason(booking, paid);
   const serviceFee = payment ? Number(payment.platformFeeAmount) : 0;
@@ -319,7 +328,8 @@ export function BookingDetailScreen({ id }: { id: string }) {
   const isOnlineCapable = booking.teachingMode === "ONLINE" || booking.teachingMode === "BOTH";
 
   return (
-    <main className="min-h-screen bg-[var(--surface)] px-5 py-6 pb-28 text-[var(--on-surface)] md:px-10 lg:pb-10">
+    <RoleDashboardShell active="bookings" role={role === "TUTOR" ? "tutor" : "student"}>
+    <div className="pb-20 text-[var(--on-surface)] lg:pb-0">
       <div className="flex w-full flex-col gap-6">
         <header className="flex flex-col gap-4">
           <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
@@ -341,9 +351,18 @@ export function BookingDetailScreen({ id }: { id: string }) {
                 </div>
                 <h1 className="max-w-3xl text-2xl font-black leading-tight text-[var(--primary)] sm:text-3xl">{bookingSubject(booking)}</h1>
                 <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--on-surface-variant)]">{statusDescription}</p>
+                {booking.status === "CANCELLED" && role === "STUDENT" ? (
+                  <p className="mt-2 text-sm font-semibold">
+                    {booking.cancelledBy === "TUTOR" ? "Gia sư đã từ chối hoặc hủy lịch này. " : booking.cancelledBy === "ADMIN" || booking.cancelledBy === "SUPER_ADMIN" ? "Quản trị viên đã hủy lịch này. " : ""}
+                    <Link className="text-[var(--primary)] underline underline-offset-4" href="/tutors">
+                      Tìm gia sư khác
+                    </Link>
+                  </p>
+                ) : null}
               </div>
               <PrimaryActions
                 busy={busy}
+                canChat={!isObserver}
                 canComplete={canComplete}
                 canConfirm={canConfirm}
                 canPay={canPay}
@@ -356,6 +375,19 @@ export function BookingDetailScreen({ id }: { id: string }) {
             </div>
           </section>
         </header>
+        {booking.status === "CONFIRMED" || booking.status === "COMPLETED" ? (
+          <Link
+            className="flex items-center gap-3 rounded-2xl border border-[var(--primary)] bg-[var(--surface-container-lowest)] p-4 hover:bg-[var(--surface-container-low)] focus-visible:shadow-[var(--focus-ring)]"
+            href={`/bookings/${booking.id}/session`}
+          >
+            <Icon name="mic" />
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">Vào trang buổi học</span>
+              <span className="block text-sm text-[var(--on-surface-variant)]">Bắt đầu buổi học, ghi âm và xem bản chép lời.</span>
+            </span>
+            <Icon name="chevron_right" />
+          </Link>
+        ) : null}
 
         {notice ? (
           <div className="rounded-[var(--radius-md)] border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-4 py-3 text-sm font-bold text-[var(--status-success-text)]" role="status">
@@ -508,12 +540,14 @@ export function BookingDetailScreen({ id }: { id: string }) {
         paid={paid}
       />
 
-    </main>
+    </div>
+    </RoleDashboardShell>
   );
 }
 
 function PrimaryActions({
   busy,
+  canChat,
   canComplete,
   canConfirm,
   canPay,
@@ -524,6 +558,7 @@ function PrimaryActions({
   onPay,
 }: {
   busy: boolean;
+  canChat: boolean;
   canComplete: boolean;
   canConfirm: boolean;
   canPay: boolean;
@@ -549,7 +584,7 @@ function PrimaryActions({
         </Button>
       ) : null}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <Button disabled={busy} onClick={onChat} variant="outline">
+        <Button disabled={busy || !canChat} onClick={onChat} variant="outline">
           Nhắn tin
         </Button>
         <Button disabled={!isOnlineCapable} title={isOnlineCapable ? "Trao đổi link lớp trong tin nhắn." : "Lịch này không phải buổi học online."} variant="secondary">
@@ -946,7 +981,7 @@ function MobileActionBar({
   if (!action) return null;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-[var(--z-sticky)] border-t border-[var(--outline-variant)] bg-white px-4 py-3 shadow-[var(--shadow-nav)] lg:hidden">
+    <div className="fixed inset-x-0 bottom-[calc(72px+env(safe-area-inset-bottom))] z-[var(--z-sticky)] border-t border-[var(--outline-variant)] bg-white px-4 py-3 shadow-[var(--shadow-nav)] lg:hidden">
       <div className="flex w-full items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate text-sm font-black">{bookingSubject(booking)}</p>

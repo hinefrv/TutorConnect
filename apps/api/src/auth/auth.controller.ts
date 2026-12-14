@@ -24,6 +24,7 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RateLimitGuard } from '../common/guards/rate-limit.guard';
+import { RateLimit } from '../common/decorators/rate-limit.decorator';
 import { AuthenticatedUser } from './types/auth.types';
 import { createCsrfToken } from '../common/middleware/csrf.middleware';
 
@@ -52,6 +53,9 @@ export class AuthController {
     return result;
   }
 
+  // Every open tab refreshes, so this limit is wider than for passwords.
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 60, windowMs: 60_000 })
   @Post('refresh')
   async refresh(
     @Req() request: Request,
@@ -94,6 +98,7 @@ export class AuthController {
     return { csrfToken };
   }
 
+  @UseGuards(RateLimitGuard)
   @Post('verify-email')
   verifyEmail(@Body() dto: VerifyEmailDto) {
     return this.authService.verifyEmail(dto);

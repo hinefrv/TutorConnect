@@ -7,7 +7,15 @@ import {
 } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
 import { UserRole } from '@prisma/client';
+import {
+  addTokens,
+  AiGateway,
+  AiTicket,
+  noTokens,
+} from '../ai/ai-gateway.service';
 import { AuthenticatedUser } from '../auth/types/auth.types';
+import { cost, DEFAULT_MODEL } from '../intelligence/summarizer';
+import { StudyContext, StudyIdentity } from '../study/study-identity';
 import { SubjectsService } from '../subjects/subjects.service';
 import { TutorSearchSort } from '../tutors/dto/discovery/search-tutors.dto';
 import { TutorsService } from '../tutors/tutors.service';
@@ -17,8 +25,15 @@ import {
   ToolContext,
 } from './assistant-tools.service';
 import { formatNow } from './assistant.format';
-import { SYSTEM_PROMPT } from './assistant.prompt';
+import { STUDY_PROMPT, SYSTEM_PROMPT } from './assistant.prompt';
 import { ChatMessageDto } from './dto/chat.dto';
+import {
+  citedSources,
+  SourceCard,
+  STUDY_TOOLS,
+  StudyToolContext,
+  StudyToolsService,
+} from './study-tools.service';
 import { SuggestionFilter } from './suggestion-filter';
 
 export type AssistantEvent =
@@ -27,10 +42,10 @@ export type AssistantEvent =
   | { type: 'delta'; text: string }
   | { type: 'tutors'; items: TutorCard[] }
   | { type: 'suggestions'; items: string[] }
+  | { type: 'sources'; items: SourceCard[] }
   | { type: 'error'; message: string }
   | { type: 'done' };
 
-const DEFAULT_MODEL = 'claude-haiku-5-5';
 const MAX_TOOL_ROUNDS = 5;
 const MAX_TOKENS = 4000;
 const TOTAL_TIMEOUT_MS = 60_000;
@@ -44,18 +59,24 @@ const STATUS_LABELS: Record<string, string> = {
   get_my_bookings: 'Đang xem lịch của bạn',
   get_my_payments: 'Đang xem thanh toán của bạn',
   get_my_tutor_account: 'Đang xem tài khoản gia sư',
+  search_my_lessons: 'Đang tìm trong bài học và tài liệu',
+  get_my_study_progress: 'Đang xem tiến độ học tập',
 };
+
+export type ChatSession = { ticket: AiTicket; study: StudyContext | null };
 
 @Injectable()
 export class AssistantService {
   private readonly logger = new Logger(AssistantService.name);
-  private client?: Anthropic;
   private recentRequests: number[] = [];
 
   constructor(
     private readonly tools: AssistantToolsService,
     private readonly subjects: SubjectsService,
     private readonly tutors: TutorsService,
+    private readonly gateway: AiGateway,
+    private readonly identity: StudyIdentity,
+    private readonly studyTools: StudyToolsService,
   ) {}
 
   /** Throws before the response stream starts, so the client gets a real status. */
@@ -75,6 +96,27 @@ export class AssistantService {
       );
     }
     this.recentRequests.push(Date.now());
+  }
+
+  /**
+   * Reserves one question in this person's allowance. The study tools come only
+   * with an account that has study data and while that feature is on.
+   */
+  async open(user: AuthenticatedUser | null): Promise<ChatSession> {
+    const study =
+      user && (await this.gateway.status('study_chat')) === null
+        ? await this.identity.find(user)
+        : null;
+    const ticket = await this.gateway.begin(
+      study ? 'study_chat' : 'chat',
+      user?.id ?? null,
+      cost(process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL, {
+        ...noTokens(),
+        inputTokens: 12_000,
+        outputTokens: MAX_TOKENS,
+      }),
+    );
+    return { ticket, study };
   }
 
   /** Starter questions built from what is actually in the database. */
@@ -111,6 +153,7 @@ export class AssistantService {
   async chat(
     history: ChatMessageDto[],
     user: AuthenticatedUser | null,
+    session: ChatSession,
     emit: (event: AssistantEvent) => void,
     signal: AbortSignal,
   ) {
@@ -121,20 +164,32 @@ export class AssistantService {
       emit({ type: 'delta', text }),
     );
 
+    const study: StudyToolContext | null = session.study && {
+      context: session.study,
+      userId: user!.id,
+      sources: [],
+    };
+    const tokens = noTokens();
+    let failure: unknown;
+
     emit({ type: 'session', role: user?.role ?? 'GUEST' });
 
     try {
       const messages = await this.buildMessages(history, context);
-      const tools = this.tools.definitionsFor(user);
-      const model = process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL;
-      this.client ??= new Anthropic({ timeout: 30_000, maxRetries: 2 });
+      const tools = [
+        ...this.tools.definitionsFor(user),
+        ...(study ? STUDY_TOOLS : []),
+      ];
+      const system = study
+        ? `${SYSTEM_PROMPT}\n\n${STUDY_PROMPT}`
+        : SYSTEM_PROMPT;
 
       for (let round = 0; ; round++) {
-        const stream = this.client.messages.stream(
+        const stream = this.gateway.anthropic().messages.stream(
           {
-            model,
+            model: session.ticket.model,
             max_tokens: MAX_TOKENS,
-            system: SYSTEM_PROMPT,
+            system,
             tools,
             // The last round has to answer with what it already has.
             tool_choice: { type: round < MAX_TOOL_ROUNDS ? 'auto' : 'none' },
@@ -148,6 +203,7 @@ export class AssistantService {
 
         const response = await stream.finalMessage();
         const usage = response.usage;
+        addTokens(tokens, usage);
         this.logger.log(
           `model=${response.model} round=${round} stop=${response.stop_reason} in=${usage.input_tokens} cacheRead=${usage.cache_read_input_tokens ?? 0} cacheWrite=${usage.cache_creation_input_tokens ?? 0} out=${usage.output_tokens}`,
         );
@@ -178,7 +234,7 @@ export class AssistantService {
         messages.push({
           role: 'user',
           content: await Promise.all(
-            calls.map((call) => this.runTool(call, context)),
+            calls.map((call) => this.runTool(call, context, study)),
           ),
         });
         filter.separate();
@@ -187,26 +243,35 @@ export class AssistantService {
       const { visible, suggestions } = filter.finish();
       const mentioned = mentionedTutors(visible, context.seenTutors);
       if (mentioned.length) emit({ type: 'tutors', items: mentioned });
+      const cited = study ? citedSources(visible, study.sources) : [];
+      if (cited.length) emit({ type: 'sources', items: cited });
       if (suggestions.length) {
         emit({ type: 'suggestions', items: suggestions });
       }
       emit({ type: 'done' });
     } catch (error) {
+      // Leaving the page is not a failure of the service.
       if (signal.aborted) return;
+      failure = error;
       emit({ type: 'error', message: this.describeError(error, timeout) });
+    } finally {
+      await this.gateway
+        .finish(session.ticket, tokens, failure)
+        .catch(() => this.logger.error('could not record AI usage'));
     }
   }
 
   private async runTool(
     call: Anthropic.ToolUseBlock,
     context: ToolContext,
+    study: StudyToolContext | null,
   ): Promise<Anthropic.ToolResultBlockParam> {
     try {
-      const result = await this.tools.run(
-        call.name,
-        (call.input ?? {}) as Record<string, unknown>,
-        context,
-      );
+      const input = (call.input ?? {}) as Record<string, unknown>;
+      const result =
+        study && STUDY_TOOLS.some((tool) => tool.name === call.name)
+          ? await this.studyTools.run(call.name, input, study)
+          : await this.tools.run(call.name, input, context);
       return {
         type: 'tool_result',
         tool_use_id: call.id,

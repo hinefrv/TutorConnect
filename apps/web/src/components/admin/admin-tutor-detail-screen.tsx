@@ -7,16 +7,15 @@ import { AdminAlert, AdminPage, AdminPageHeader, TutorStatusBadge } from "@/comp
 import { Button, Card, CardDescription, CardHeader, CardTitle, ConfirmDialog, FeedbackState, Icon, Skeleton, StatusBadge } from "@/components/ui";
 import { getAccessToken } from "@/lib/auth-storage";
 import { approveTutor, getAdminTutor, rejectTutor, type TutorProfile, type TutorVerificationStatus } from "@/lib/tutor-api";
-
-const API_ASSET_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1").replace(/\/api\/v1\/?$/, "");
+import { API_ORIGIN } from "@/lib/config";
 
 function resolveDocumentUrl(filePath?: string | null) {
   if (!filePath) return "#";
   if (/^https?:\/\//.test(filePath)) return filePath;
-  if (filePath.startsWith("/uploads/")) return `${API_ASSET_ORIGIN}${filePath}`;
-  if (filePath.startsWith("uploads/")) return `${API_ASSET_ORIGIN}/${filePath}`;
+  if (filePath.startsWith("/uploads/")) return `${API_ORIGIN}${filePath}`;
+  if (filePath.startsWith("uploads/")) return `${API_ORIGIN}/${filePath}`;
   if (filePath.startsWith("seed/") || filePath.startsWith("/seed/")) {
-    return `${API_ASSET_ORIGIN}/uploads/${filePath.replace(/^\/+/, "")}`;
+    return `${API_ORIGIN}/uploads/${filePath.replace(/^\/+/, "")}`;
   }
   return filePath;
 }
@@ -93,7 +92,7 @@ export function AdminTutorDetailScreen({ initialStatus, tutorId }: { initialStat
   }
 
   return (
-    <AdminLayout active="tutors" searchPlaceholder="Tìm hồ sơ gia sư...">
+    <AdminLayout active="tutors">
       <AdminPage>
         <AdminPageHeader
           actions={<TutorStatusBadge status={status} />}

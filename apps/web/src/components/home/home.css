@@ -1,0 +1,142 @@
+/* Home page tokens and motion. Scoped by the .home root class. */
+.home {
+  --home-deep: #0b2b1f;
+  --home-cream: #faf6ee;
+  --home-gold: #e9b949;
+  --home-radius: 1.5rem;
+  --home-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --home-section: clamp(4rem, 9vw, 7.5rem);
+}
+
+.home-container {
+  width: min(100%, 1280px);
+  margin-inline: auto;
+  padding-inline: clamp(1.25rem, 4vw, 3rem);
+}
+
+.home-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.9rem, 3.6vw, 2.75rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.18;
+  text-wrap: balance;
+}
+
+.home-btn {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  padding: 0.75rem 1.5rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: transform 0.2s var(--home-ease), background-color 0.2s, color 0.2s, box-shadow 0.2s;
+}
+.home-btn:hover { transform: translateY(-2px); }
+.home-btn:active { transform: translateY(0) scale(0.97); }
+.home-btn-light { background: var(--home-cream); color: var(--home-deep); }
+.home-btn-light:hover { background: #fff; box-shadow: 0 12px 28px -12px rgb(0 0 0 / 0.5); }
+.home-btn-ghost { border: 1px solid rgb(255 255 255 / 0.4); color: #fff; }
+.home-btn-ghost:hover { background: rgb(255 255 255 / 0.12); }
+.home-btn-solid { background: var(--primary); color: #fff; }
+.home-btn-solid:hover { background: var(--primary-container); }
+
+/* ---------- Hero ---------- */
+.hero {
+  --card-w: clamp(94px, 8.4vw, 136px);
+  --card-gap: clamp(10px, 1vw, 14px);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: clamp(640px, 94svh, 900px);
+  overflow: hidden;
+  background: var(--home-deep);
+  color: #fff;
+}
+.hero :focus-visible { outline-color: var(--home-gold); }
+
+.hero-layer { position: absolute; inset: 0; z-index: -2; overflow: hidden; }
+.hero-layer-in { animation: hero-expand 0.9s var(--home-ease) both; }
+.hero-parallax {
+  position: absolute;
+  inset: -24px;
+  transform: translate3d(calc(var(--px, 0) * -18px), calc(var(--py, 0) * -12px), 0);
+  transition: transform 0.6s var(--home-ease);
+}
+.hero-zoom { animation: hero-zoom 8s ease-out both; }
+.hero-art { object-fit: cover; object-position: 70% 40%; }
+/* The one portrait illustration only fills the right side and fades into the background. */
+.hero-portrait { position: absolute; inset: 0 0 0 auto; width: 66%; }
+.hero-portrait img { object-fit: cover; object-position: 50% 42%; }
+.hero-portrait::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--home-deep) 0%, rgb(11 43 31 / 0.55) 28%, rgb(11 43 31 / 0.08) 62%);
+}
+.hero-shade { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+
+.hero-copy > * { animation: hero-rise 0.7s var(--home-ease) both; }
+.hero-copy > :nth-child(2) { animation-delay: 0.08s; }
+.hero-copy > :nth-child(3) { animation-delay: 0.16s; }
+.hero-copy > :nth-child(4) { animation-delay: 0.24s; }
+
+.hero-rail {
+  position: relative;
+  width: calc(var(--card-w) * 4 + var(--card-gap) * 3);
+  height: calc(var(--card-w) * 1.5);
+}
+.hero-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--card-w);
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.28);
+  border-radius: 18px;
+  background: var(--home-deep);
+  box-shadow: 0 18px 36px -16px rgb(0 0 0 / 0.65);
+  text-align: left;
+  transform: translateX(calc(var(--pos) * (var(--card-w) + var(--card-gap))));
+  transition: transform 0.7s var(--home-ease), opacity 0.45s, visibility 0.45s, border-color 0.2s;
+}
+.hero-card:hover { border-color: var(--home-gold); transform: translateX(calc(var(--pos) * (var(--card-w) + var(--card-gap)))) translateY(-10px); }
+.hero-card[data-hidden="true"] { visibility: hidden; opacity: 0; transform: translateX(calc(var(--pos) * (var(--card-w) + var(--card-gap)))) scale(0.82); }
+.hero-card img { object-fit: cover; object-position: 72% 40%; transition: transform 0.6s var(--home-ease); }
+.hero-card:hover img { transform: scale(1.1); }
+
+.hero-progress { transform-origin: left; animation: hero-progress 7s linear forwards; }
+.hero[data-paused="true"] .hero-progress,
+.hero[data-paused="true"] .hero-zoom { animation-play-state: paused; }
+
+@keyframes hero-expand {
+  from { clip-path: inset(var(--from-t, 0px) var(--from-r, 0px) var(--from-b, 0px) var(--from-l, 0px) round 18px); }
+  to { clip-path: inset(0px 0px 0px 0px round 0px); }
+}
+@keyframes hero-zoom { from { transform: scale(1); } to { transform: scale(1.07); } }
+@keyframes hero-rise { from { opacity: 0; transform: translateY(28px); } }
+@keyframes hero-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* ---------- Scroll reveal ---------- */
+[data-reveal] { transition: opacity 0.7s var(--home-ease), transform 0.7s var(--home-ease); }
+[data-reveal="wait"] { opacity: 0; transform: translateY(32px); }
+
+/* ---------- Cards ---------- */
+.home-lift { transition: transform 0.35s var(--home-ease), box-shadow 0.35s var(--home-ease), border-color 0.2s; }
+.home-lift:hover { transform: translateY(-6px); box-shadow: 0 24px 40px -24px rgb(11 43 31 / 0.35); }
+
+@media (max-width: 639px) {
+  .hero-portrait { inset: 0 0 34% 0; width: 100%; }
+  .hero-portrait::after { background: linear-gradient(0deg, var(--home-deep), transparent 40%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-layer-in, .hero-zoom, .hero-copy > * { animation: none; }
+  .hero-parallax { transform: none; }
+  [data-reveal="wait"] { opacity: 1; transform: none; }
+}

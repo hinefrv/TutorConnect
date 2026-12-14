@@ -10,9 +10,11 @@ import {
   UploadedFiles,
   UseGuards,
   UseInterceptors,
+  Res,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
-import { Request } from 'express';
+import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AuthenticatedUser } from '../auth/types/auth.types';
 import { RateLimitGuard } from '../common/guards/rate-limit.guard';
@@ -23,6 +25,8 @@ import { CreateConversationDto } from './dto/create-conversation.dto';
 import { SendMessageDto } from './dto/send-message.dto';
 import { MessagesGateway } from './messages.gateway';
 import { MessagesService } from './messages.service';
+
+import { UPLOAD_LIMITS, sendPrivateFile } from '../common/send-private-file';
 
 type AuthenticatedRequest = Request & {
   user: AuthenticatedUser;
@@ -54,10 +58,24 @@ export class MessagesController {
     return this.messagesService.listMessages(request.user, id);
   }
 
+  @Get('attachments/:id')
+  async downloadAttachment(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() response: Response,
+  ) {
+    sendPrivateFile(
+      response,
+      await this.messagesService.openAttachment(request.user, id),
+    );
+  }
+
   @UseGuards(RateLimitGuard)
   @RateLimit({ limit: 30, windowMs: 60_000 })
   @Post('conversations/:id/messages')
-  @UseInterceptors(FilesInterceptor('files', ATTACHMENT_MAX_FILES))
+  @UseInterceptors(
+    FilesInterceptor('files', ATTACHMENT_MAX_FILES, UPLOAD_LIMITS),
+  )
   async sendMessage(
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,

@@ -7,6 +7,7 @@ import { AdminAlert, AdminMetric, AdminMetricGrid, AdminPage, AdminPageHeader, A
 import { Avatar, Button, Card, CardDescription, CardHeader, CardTitle, FeedbackState, Icon, Skeleton, StatusBadge } from "@/components/ui";
 import { AdminPayment, AdminSummary, getAdminPayments, getAdminSummary } from "@/lib/admin-api";
 import { getAccessToken } from "@/lib/auth-storage";
+import { STAGE_LABELS, type LifecycleStage } from "@/lib/learning-api";
 import { getAdminTutors, type AdminTutorListItem } from "@/lib/tutor-api";
 
 function money(value: string | number) {
@@ -24,25 +25,25 @@ export default function AdminDashboardPage() {
     const token = getAccessToken();
     if (!token) return;
 
-    Promise.all([getAdminSummary(token), getAdminTutors(token), getAdminPayments(token)])
+    Promise.all([getAdminSummary(token), getAdminTutors(token), getAdminPayments(token, { pageSize: 6 })])
       .then(([summaryData, tutorItems, paymentItems]) => {
         setSummary(summaryData);
         setTutors(tutorItems);
-        setPayments(paymentItems);
+        setPayments(paymentItems.items);
       })
       .catch((requestError) => setError(requestError instanceof Error ? requestError.message : "Không thể tải dashboard admin."))
       .finally(() => setLoading(false));
   }, []);
 
   const pendingTutors = tutors.filter((tutor) => tutor.status === "PENDING_REVIEW");
-  const recentPayments = payments.slice(0, 6);
+  const recentPayments = payments;
   const completionRate = useMemo(() => {
     if (!summary?.bookings.total) return 0;
     return Math.round((summary.bookings.completed / summary.bookings.total) * 100);
   }, [summary]);
 
   return (
-    <AdminLayout active="dashboard" searchPlaceholder="Tìm gia sư, học viên, booking hoặc giao dịch...">
+    <AdminLayout active="dashboard">
       <AdminPage className="gap-7">
         <AdminPageHeader
           actions={
@@ -66,7 +67,7 @@ export default function AdminDashboardPage() {
           <>
             <AdminMetricGrid>
               <AdminMetric icon="payments" label="Tiền học đã thu" note={`${summary.payments.paidCount} giao dịch`} tone="success" value={money(summary.payments.grossPaid)} />
-              <AdminMetric icon="account_balance" label="Phí nền tảng" note="15% mỗi giao dịch" tone="warning" value={money(summary.payments.platformFees)} />
+              <AdminMetric icon="account_balance" label="Phí nền tảng" note="Trên giao dịch đã trả" tone="warning" value={money(summary.payments.platformFees)} />
               <AdminMetric icon="account_balance_wallet" label="Đang giữ cho gia sư" note="Chờ hoàn thành buổi học" tone="info" value={money(summary.payments.heldPayouts)} />
               <AdminMetric icon="paid" label="Đã mở khóa cho gia sư" note="Sau khi trừ phí" tone="success" value={money(summary.payments.releasedPayouts)} />
             </AdminMetricGrid>
@@ -76,10 +77,27 @@ export default function AdminDashboardPage() {
               <AdminMetric icon="task_alt" label="Tỉ lệ hoàn thành" note={`${summary.bookings.completed}/${summary.bookings.total} booking`} tone="info" value={`${completionRate}%`} />
             </AdminMetricGrid>
 
+            <Card>
+              <CardHeader action={<Link className="inline-flex min-h-6 items-center text-sm font-bold text-[var(--primary)] hover:underline" href="/admin/users">Xem người dùng</Link>}>
+                <div>
+                  <CardTitle>Vòng đời khách hàng</CardTitle>
+                  <CardDescription>Tài khoản Member / Student theo trạng thái nghiệp vụ, tính từ các buổi học.</CardDescription>
+                </div>
+              </CardHeader>
+              <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                {(Object.keys(STAGE_LABELS) as LifecycleStage[]).map((stage) => (
+                  <div key={stage}>
+                    <dt className="text-sm text-[var(--on-surface-variant)]">{STAGE_LABELS[stage]}</dt>
+                    <dd className="text-2xl font-black tabular-nums">{summary.lifecycle[stage]}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Card>
+
             <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <Card>
                 <CardHeader
-                  action={<Link className="text-sm font-bold text-[var(--primary)] hover:underline" href="/admin/tutors">Xem tất cả</Link>}
+                  action={<Link className="inline-flex min-h-6 items-center text-sm font-bold text-[var(--primary)] hover:underline" href="/admin/tutors">Xem tất cả</Link>}
                 >
                   <div>
                     <CardTitle>Hàng chờ duyệt</CardTitle>
@@ -102,7 +120,7 @@ export default function AdminDashboardPage() {
 
               <Card>
                 <CardHeader
-                  action={<Link className="text-sm font-bold text-[var(--primary)] hover:underline" href="/admin/payments">Xem giao dịch</Link>}
+                  action={<Link className="inline-flex min-h-6 items-center text-sm font-bold text-[var(--primary)] hover:underline" href="/admin/payments">Xem giao dịch</Link>}
                 >
                   <div>
                     <CardTitle>Thanh toán gần đây</CardTitle>

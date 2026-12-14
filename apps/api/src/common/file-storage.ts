@@ -5,7 +5,9 @@ import {
 import { AttachmentKind } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { mkdir, writeFile } from 'fs/promises';
-import { extname, join, resolve } from 'path';
+import { join } from 'path';
+import { resolveUploadsRoot } from './kyc-document-file';
+import { extensionFor, savePrivate } from './stored-files';
 
 export type MultipartFile = {
   originalname: string;
@@ -122,25 +124,27 @@ export async function saveUploadFile(
   assertFileSize(file);
   const kind = classifyAttachment(file);
   assertContentMatchesMime(file);
-  const uploadRoot = resolve(process.cwd(), 'uploads');
-  const targetDir = join(uploadRoot, folder);
-  const extension = extname(file.originalname).toLowerCase();
-  const storedName = `${randomUUID()}${extension}`;
-  const targetPath = join(targetDir, storedName);
-
-  await mkdir(targetDir, { recursive: true });
-
-  try {
-    await writeFile(targetPath, file.buffer);
-  } catch {
-    throw new InternalServerErrorException('could not save uploaded file');
-  }
-
-  return {
+  const saved = {
     fileName: safeOriginalName(file.originalname),
     kind,
     mimeType: file.mimetype,
     size: file.size,
-    url: `/uploads/${folder}/${storedName}`,
   };
+
+  try {
+    // Avatars are shown to anyone; message attachments only to participants.
+    if (folder === 'messages') {
+      return {
+        ...saved,
+        url: await savePrivate(folder, file.mimetype, file.buffer),
+      };
+    }
+    const directory = join(resolveUploadsRoot(), folder);
+    const storedName = `${randomUUID()}${extensionFor(file.mimetype)}`;
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, storedName), file.buffer);
+    return { ...saved, url: `/uploads/${folder}/${storedName}` };
+  } catch {
+    throw new InternalServerErrorException('could not save uploaded file');
+  }
 }
