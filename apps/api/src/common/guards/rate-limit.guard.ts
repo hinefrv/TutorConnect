@@ -181,9 +181,9 @@ export class RateLimitGuard implements CanActivate {
   }
 
   private keyFor(request: Request) {
-    const forwarded = request.header('x-forwarded-for')?.split(',')[0]?.trim();
-    const ip =
-      forwarded || request.ip || request.socket.remoteAddress || 'unknown';
+    // request.ip honours X-Forwarded-For only when TRUST_PROXY says a proxy of
+    // ours set it; a client's own header must not buy a fresh bucket.
+    const ip = request.ip || request.socket.remoteAddress || 'unknown';
     return `${request.method}:${request.path}:${ip}`;
   }
 }

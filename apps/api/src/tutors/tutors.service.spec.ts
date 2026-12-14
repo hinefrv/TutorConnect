@@ -1,9 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return */
-import {
-  BadRequestException,
-  ForbiddenException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import {
   BookingStatus,
   NotificationType,
@@ -391,7 +387,7 @@ describe('TutorsService (Mục 2)', () => {
     expect(byKeyword.items[0].id).toBe('tutor-hcm');
   });
 
-  it('serializes KYC documents to protected /api/v1/tutors/documents/:id/file URLs and restricts access to admin or owner', async () => {
+  it('serializes KYC documents to protected /api/v1/tutors/documents/:id/file URLs, audits admin views, and restricts access to admin or owner', async () => {
     const seededProfile = makeProfile({
       documents: [
         {
@@ -409,6 +405,7 @@ describe('TutorsService (Mục 2)', () => {
     });
     const documentRow = {
       id: 'doc-seed-1',
+      type: TutorDocumentType.NATIONAL_ID_FRONT,
       fileName: 'tutor.pending@test.local-NATIONAL_ID_FRONT.pdf',
       filePath: 'seed/tutor.pending@test.local/NATIONAL_ID_FRONT.pdf',
       mimeType: 'application/pdf',
@@ -421,6 +418,9 @@ describe('TutorsService (Mục 2)', () => {
       tutorDocument: {
         findFirst: jest.fn().mockResolvedValue(documentRow),
       },
+      adminAuditLog: {
+        create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
+      },
     };
     const service = new TutorsService(
       prisma as any,
@@ -432,8 +432,8 @@ describe('TutorsService (Mục 2)', () => {
       /^https?:\/\/[^/]+\/api\/v1\/tutors\/documents\/doc-seed-1\/file$/,
     );
 
-    // Admin can view KYC document
-    const adminFile = await service.getDocumentFile(
+    // Admin can open KYC document and an audit log entry is recorded
+    const adminFile = await service.openDocument(
       {
         id: 'admin-1',
         email: 'admin@example.com',
@@ -442,16 +442,18 @@ describe('TutorsService (Mục 2)', () => {
       },
       'doc-seed-1',
     );
-    expect(adminFile.contentType).toBe('application/pdf');
-    expect(adminFile.buffer.subarray(0, 8).toString('utf8')).toBe('%PDF-1.4');
+    expect(adminFile.mimeType).toBe('application/pdf');
+    expect(adminFile.path).toMatch(/NATIONAL_ID_FRONT\.pdf$/);
+    expect(prisma.adminAuditLog.create).toHaveBeenCalledTimes(1);
 
-    // Document owner (tutor) can view their own KYC document
-    const ownerFile = await service.getDocumentFile(tutorUser, 'doc-seed-1');
-    expect(ownerFile.buffer.subarray(0, 8).toString('utf8')).toBe('%PDF-1.4');
+    // Document owner (tutor) can open their own KYC document without admin audit
+    const ownerFile = await service.openDocument(tutorUser, 'doc-seed-1');
+    expect(ownerFile.mimeType).toBe('application/pdf');
+    expect(prisma.adminAuditLog.create).toHaveBeenCalledTimes(1);
 
-    // Student cannot view another tutor's KYC document
+    // Student cannot open another tutor's KYC document (anti-enumeration 404)
     await expect(
-      service.getDocumentFile(
+      service.openDocument(
         {
           id: 'student-1',
           email: 'student@example.com',
@@ -460,11 +462,11 @@ describe('TutorsService (Mục 2)', () => {
         },
         'doc-seed-1',
       ),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    ).rejects.toBeInstanceOf(NotFoundException);
 
-    // Another tutor cannot view someone else's KYC document
+    // Another tutor cannot open someone else's KYC document (anti-enumeration 404)
     await expect(
-      service.getDocumentFile(
+      service.openDocument(
         {
           id: 'other-tutor-2',
           email: 'other@example.com',
@@ -473,7 +475,7 @@ describe('TutorsService (Mục 2)', () => {
         },
         'doc-seed-1',
       ),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    ).rejects.toBeInstanceOf(NotFoundException);
 
     // Path traversal attempts are rejected with NotFoundException
     prisma.tutorDocument.findFirst.mockResolvedValueOnce({
@@ -481,7 +483,7 @@ describe('TutorsService (Mục 2)', () => {
       filePath: 'private-uploads/../../etc/passwd',
     });
     await expect(
-      service.getDocumentFile(tutorUser, 'doc-seed-1'),
+      service.openDocument(tutorUser, 'doc-seed-1'),
     ).rejects.toBeInstanceOf(NotFoundException);
 
     const pdfBuffer = buildSeedKycPdfBuffer({

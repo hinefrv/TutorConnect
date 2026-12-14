@@ -5,9 +5,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  AdminAuditAction,
   BookingStatus,
   PaymentStatus,
-  PayoutStatus,
   Prisma,
   TeachingMode,
   NotificationType,
@@ -15,11 +15,14 @@ import {
   UserRole,
   UserStatus,
 } from '@prisma/client';
+import { learnerCapabilities } from '../access/access-policy';
 import { AuthenticatedUser } from '../auth/types/auth.types';
 import { calculateBookingGrossAmount } from '../payments/payment-policy';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CreateBookingDto } from './dto/create-booking.dto';
+import { isLate, lockKey, readProgramPolicy } from '../programs/program-policy';
+import { cancelSession, releasePayout } from './settle-session';
 
 const bookingInclude = {
   student: true,
@@ -34,6 +37,9 @@ const bookingInclude = {
   availabilitySlot: true,
   payment: true,
   review: true,
+  subject: true,
+  cancelledBy: { select: { role: true } },
+  learner: { include: { grants: true } },
 } satisfies Prisma.BookingInclude;
 
 type BookingWithRelations = Prisma.BookingGetPayload<{
@@ -60,10 +66,18 @@ export class BookingsService {
             tutorProfile: {
               include: {
                 user: true,
+                subjects: true,
               },
             },
           },
         });
+
+        const student = await tx.user.findUnique({ where: { id: user.id } });
+        if (!student || student.status !== UserStatus.ACTIVE) {
+          throw new ForbiddenException(
+            'verify your email before booking a lesson',
+          );
+        }
 
         if (!slot || slot.deletedAt) {
           throw new NotFoundException('availability slot not found');
@@ -87,6 +101,17 @@ export class BookingsService {
           throw new BadRequestException('cannot book a past slot');
         }
 
+        if (
+          dto.subjectId &&
+          !slot.tutorProfile.subjects.some(
+            (item) => item.subjectId === dto.subjectId,
+          )
+        ) {
+          throw new BadRequestException('tutor does not teach this subject');
+        }
+
+        // Also taken when a course is bought, so the two cannot overlap.
+        await lockKey(tx, `learner:${user.id}`);
         const overlappingStudentBooking = await tx.booking.findFirst({
           where: {
             studentId: user.id,
@@ -120,9 +145,35 @@ export class BookingsService {
           throw new BadRequestException('availability slot is already booked');
         }
 
+        const learner = await tx.learnerProfile.upsert({
+          where: { userId: user.id },
+          create: {
+            managerId: user.id,
+            userId: user.id,
+            fullName: student.fullName,
+          },
+          update: { fullName: student.fullName },
+        });
+        const enrollment = await tx.enrollment.upsert({
+          where: {
+            learnerId_tutorProfileId: {
+              learnerId: learner.id,
+              tutorProfileId: slot.tutorProfileId,
+            },
+          },
+          create: {
+            learnerId: learner.id,
+            tutorProfileId: slot.tutorProfileId,
+          },
+          update: {},
+        });
+
         const created = await tx.booking.create({
           data: {
             studentId: user.id,
+            learnerId: learner.id,
+            enrollmentId: enrollment.id,
+            subjectId: dto.subjectId,
             tutorProfileId: slot.tutorProfileId,
             availabilitySlotId: slot.id,
             startsAt: slot.startsAt,
@@ -199,9 +250,27 @@ export class BookingsService {
       throw new NotFoundException('booking not found');
     }
 
-    this.assertCanAccess(user, booking);
+    if (this.isParticipant(user, booking)) {
+      return this.serializeBooking(booking);
+    }
 
-    return this.serializeBooking(booking);
+    const capabilities = booking.learner
+      ? learnerCapabilities(user.id, booking.learner)
+      : [];
+    if (!capabilities.includes('lessons:view')) {
+      throw new ForbiddenException('booking access denied');
+    }
+
+    // Someone following a learner: no private note, and money only if shared.
+    const serialized = this.serializeBooking(booking);
+    return {
+      ...serialized,
+      viewer: 'OBSERVER' as const,
+      studentNote: null,
+      payment: capabilities.includes('payments:view')
+        ? serialized.payment
+        : null,
+    };
   }
 
   async cancel(user: AuthenticatedUser, id: string, reason?: string) {
@@ -214,7 +283,34 @@ export class BookingsService {
       throw new NotFoundException('booking not found');
     }
 
-    this.assertCanAccess(user, booking);
+    if (!this.isParticipant(user, booking)) {
+      throw new ForbiddenException('booking access denied');
+    }
+
+    return this.cancelBooking(booking, user.id, reason, user.role);
+  }
+
+  /** Support cancellation by an administrator; the reason is mandatory. */
+  async cancelAsAdmin(admin: AuthenticatedUser, id: string, reason: string) {
+    const booking = await this.prisma.booking.findFirst({
+      where: { id, deletedAt: null },
+      include: bookingInclude,
+    });
+
+    if (!booking) {
+      throw new NotFoundException('booking not found');
+    }
+
+    return this.cancelBooking(booking, admin.id, reason, admin.role);
+  }
+
+  private async cancelBooking(
+    booking: BookingWithRelations,
+    actorId: string,
+    reason: string | undefined,
+    actorRole: UserRole,
+  ) {
+    const { id } = booking;
 
     if (
       booking.status === BookingStatus.CANCELLED ||
@@ -223,46 +319,45 @@ export class BookingsService {
       throw new BadRequestException('booking cannot be cancelled');
     }
 
-    if (user.role === UserRole.STUDENT && booking.startsAt <= new Date()) {
+    // An unanswered request can always be withdrawn.
+    if (
+      actorRole === UserRole.STUDENT &&
+      booking.status === BookingStatus.CONFIRMED &&
+      booking.startsAt <= new Date()
+    ) {
       throw new BadRequestException(
         'cannot cancel a booking after it has started',
       );
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      await tx.availabilitySlot.update({
-        where: { id: booking.availabilitySlotId },
-        data: { isBooked: false },
+      // A course lesson cancelled late by the learner is still paid for,
+      // unless the tutor had moved it.
+      const charge =
+        actorRole === UserRole.STUDENT &&
+        !!booking.programEnrollmentId &&
+        !booking.rescheduledAt &&
+        isLate(
+          booking.startsAt,
+          (await readProgramPolicy(tx)).cancelNoticeHours,
+        );
+      await cancelSession(tx, booking, { actorId, reason, charge });
+      const updatedBooking = await tx.booking.findUniqueOrThrow({
+        where: { id },
+        include: bookingInclude,
       });
 
-      if (booking.payment?.status === PaymentStatus.PAID) {
-        await tx.payment.update({
-          where: { id: booking.payment.id },
+      if (actorRole === UserRole.ADMIN || actorRole === UserRole.SUPER_ADMIN) {
+        await tx.adminAuditLog.create({
           data: {
-            status: PaymentStatus.REFUNDED,
-            payoutStatus: PayoutStatus.REFUNDED,
-            refundedAt: new Date(),
-            refundReason: reason ?? 'booking cancelled before completion',
-          },
-        });
-      } else if (booking.payment?.status === PaymentStatus.PENDING) {
-        await tx.payment.update({
-          where: { id: booking.payment.id },
-          data: {
-            status: PaymentStatus.CANCELLED,
-            payoutStatus: PayoutStatus.CANCELLED,
+            actorId,
+            action: AdminAuditAction.BOOKING_CANCELLED_BY_ADMIN,
+            resourceType: 'booking',
+            resourceId: id,
+            reason,
           },
         });
       }
-
-      const updatedBooking = await tx.booking.update({
-        where: { id },
-        data: {
-          status: BookingStatus.CANCELLED,
-          cancellationReason: reason,
-        },
-        include: bookingInclude,
-      });
 
       await this.notifications.createMany(tx, [
         {
@@ -369,31 +464,19 @@ export class BookingsService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      await tx.payment.update({
-        where: { id: booking.payment!.id },
-        data: {
-          payoutStatus: PayoutStatus.RELEASED,
-          revenueReleasedAt: new Date(),
-        },
-      });
-
-      await tx.tutorWallet.upsert({
-        where: { tutorProfileId: booking.tutorProfileId },
-        create: {
-          tutorProfileId: booking.tutorProfileId,
-          availableBalance: booking.payment!.tutorPayoutAmount,
-          currency: booking.payment!.currency,
-        },
-        update: {
-          availableBalance: {
-            increment: booking.payment!.tutorPayoutAmount,
-          },
-        },
-      });
-
-      const updatedBooking = await tx.booking.update({
-        where: { id },
+      // Claim the status first: a second request finds nothing to complete.
+      const claimed = await tx.booking.updateMany({
+        where: { id, status: BookingStatus.CONFIRMED },
         data: { status: BookingStatus.COMPLETED },
+      });
+      if (!claimed.count) {
+        throw new BadRequestException(
+          'only confirmed bookings can be completed',
+        );
+      }
+      await releasePayout(tx, booking);
+      const updatedBooking = await tx.booking.findUniqueOrThrow({
+        where: { id },
         include: bookingInclude,
       });
 
@@ -433,22 +516,24 @@ export class BookingsService {
     return this.serializeBooking(updated);
   }
 
-  private assertCanAccess(
+  private isParticipant(
     user: AuthenticatedUser,
     booking: BookingWithRelations,
   ) {
-    const isStudentOwner = booking.studentId === user.id;
-    const isTutorOwner = booking.tutorProfile.userId === user.id;
-
-    if (!isStudentOwner && !isTutorOwner) {
-      throw new ForbiddenException('booking access denied');
-    }
+    return (
+      booking.studentId === user.id || booking.tutorProfile.userId === user.id
+    );
   }
 
   private serializeBooking(booking: BookingWithRelations) {
     return {
       id: booking.id,
+      viewer: 'PARTICIPANT' as 'PARTICIPANT' | 'OBSERVER',
       status: booking.status,
+      subject: booking.subject
+        ? { id: booking.subject.id, name: booking.subject.name }
+        : null,
+      cancelledBy: booking.cancelledBy?.role ?? null,
       startsAt: booking.startsAt.toISOString(),
       endsAt: booking.endsAt.toISOString(),
       studentNote: booking.studentNote,

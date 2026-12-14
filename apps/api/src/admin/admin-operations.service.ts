@@ -17,10 +17,36 @@ import {
   WithdrawalStatus,
 } from '@prisma/client';
 import { AuthenticatedUser } from '../auth/types/auth.types';
+import {
+  idMatches,
+  pageArgs,
+  paged,
+  personMatches,
+} from '../common/pagination';
+import {
+  AuditListQueryDto,
+  BookingListQueryDto,
+  PaymentListQueryDto,
+  UserListQueryDto,
+  WithdrawalListQueryDto,
+} from './dto/admin-list-query.dto';
+import {
+  enrollmentStatus,
+  isExpired,
+  lifecycleStage,
+  LifecycleStage,
+} from '../learning/lifecycle';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 
+const lifecycleBookingInclude = {
+  payment: true,
+  cancelledBy: { select: { role: true } },
+} satisfies Prisma.BookingInclude;
+
 const adminBookingInclude = {
+  subject: true,
+  cancelledBy: { select: { role: true } },
   student: true,
   tutorProfile: {
     include: {
@@ -77,39 +103,104 @@ export class AdminOperationsService {
     private readonly notifications: NotificationsService,
   ) {}
 
-  async listBookings(admin: AuthenticatedUser) {
-    const take = 200;
-    const bookings = await this.prisma.booking.findMany({
-      where: { deletedAt: null },
-      include: adminBookingInclude,
-      orderBy: { startsAt: 'desc' },
-      take,
-    });
+  async listBookings(
+    admin: AuthenticatedUser,
+    query: BookingListQueryDto = {},
+  ) {
+    const page = pageArgs(query);
+    const where: Prisma.BookingWhereInput = {
+      deletedAt: null,
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.q
+        ? {
+            OR: [
+              ...idMatches(query.q),
+              { student: personMatches(query.q) },
+              { tutorProfile: { user: personMatches(query.q) } },
+            ],
+          }
+        : {}),
+    };
+    const [bookings, total] = await Promise.all([
+      this.prisma.booking.findMany({
+        where,
+        include: adminBookingInclude,
+        orderBy: { startsAt: 'desc' },
+        skip: page.skip,
+        take: page.take,
+      }),
+      this.prisma.booking.count({ where }),
+    ]);
 
     await this.auditRead(admin, AdminAuditAction.BOOKINGS_VIEWED, 'booking', {
       endpoint: 'GET /admin/bookings',
-      take,
+      page: page.page,
       resultCount: bookings.length,
     });
 
-    return bookings.map((booking) => this.serializeBooking(booking));
+    return paged(
+      bookings.map((booking) => this.serializeBooking(booking)),
+      total,
+      page,
+    );
   }
 
-  async listPayments(admin: AuthenticatedUser) {
-    const take = 200;
-    const payments = await this.prisma.payment.findMany({
-      include: adminPaymentInclude,
-      orderBy: { createdAt: 'desc' },
-      take,
+  async getBooking(admin: AuthenticatedUser, id: string) {
+    const booking = await this.prisma.booking.findFirst({
+      where: { id, deletedAt: null },
+      include: adminBookingInclude,
     });
+    if (!booking) {
+      throw new NotFoundException('booking not found');
+    }
+    await this.auditRead(admin, AdminAuditAction.BOOKINGS_VIEWED, 'booking', {
+      endpoint: 'GET /admin/bookings/:id',
+      bookingId: id,
+    });
+    return this.serializeBooking(booking);
+  }
+
+  async listPayments(
+    admin: AuthenticatedUser,
+    query: PaymentListQueryDto = {},
+  ) {
+    const page = pageArgs(query);
+    const where: Prisma.PaymentWhereInput = {
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.payoutStatus ? { payoutStatus: query.payoutStatus } : {}),
+      ...(query.q
+        ? {
+            OR: [
+              ...idMatches(query.q),
+              { payer: personMatches(query.q) },
+              { booking: { tutorProfile: { user: personMatches(query.q) } } },
+              { providerTxnRef: { contains: query.q, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const [payments, total] = await Promise.all([
+      this.prisma.payment.findMany({
+        where,
+        include: adminPaymentInclude,
+        orderBy: { createdAt: 'desc' },
+        skip: page.skip,
+        take: page.take,
+      }),
+      this.prisma.payment.count({ where }),
+    ]);
 
     await this.auditRead(admin, AdminAuditAction.PAYMENTS_VIEWED, 'payment', {
       endpoint: 'GET /admin/payments',
-      take,
+      page: page.page,
       resultCount: payments.length,
     });
 
-    return payments.map((payment) => this.serializePayment(payment));
+    return paged(
+      payments.map((payment) => this.serializePayment(payment)),
+      total,
+      page,
+    );
   }
 
   async refundPayment(
@@ -142,18 +233,32 @@ export class AdminOperationsService {
           );
         }
 
-        await tx.tutorWallet.update({
-          where: { id: wallet.id },
+        // Conditional, so a refund or withdrawal running alongside cannot overdraw.
+        const debited = await tx.tutorWallet.updateMany({
+          where: {
+            id: wallet.id,
+            availableBalance: { gte: payment.tutorPayoutAmount },
+          },
           data: {
             availableBalance: { decrement: payment.tutorPayoutAmount },
           },
         });
+        if (!debited.count) {
+          throw new BadRequestException(
+            'released payout cannot be refunded because tutor wallet balance is insufficient',
+          );
+        }
       } else if (payment.payoutStatus !== PayoutStatus.HELD) {
         throw new BadRequestException('payment payout cannot be refunded');
       }
 
-      await tx.payment.update({
-        where: { id: payment.id },
+      // Guards against two refunds taking the wallet down twice.
+      const refunded = await tx.payment.updateMany({
+        where: {
+          id: payment.id,
+          status: PaymentStatus.PAID,
+          payoutStatus: payment.payoutStatus,
+        },
         data: {
           status: PaymentStatus.REFUNDED,
           payoutStatus: PayoutStatus.REFUNDED,
@@ -161,6 +266,9 @@ export class AdminOperationsService {
           refundReason: reason,
         },
       });
+      if (!refunded.count) {
+        throw new BadRequestException('payment was changed, please reload');
+      }
 
       if (payment.booking.status !== BookingStatus.COMPLETED) {
         await tx.booking.update({
@@ -213,15 +321,27 @@ export class AdminOperationsService {
     return this.serializePayment(updated);
   }
 
-  async listWithdrawals() {
-    const withdrawals = await this.prisma.withdrawal.findMany({
-      include: adminWithdrawalInclude,
-      orderBy: { requestedAt: 'desc' },
-      take: 200,
-    });
+  async listWithdrawals(query: WithdrawalListQueryDto = {}) {
+    const page = pageArgs(query);
+    const where: Prisma.WithdrawalWhereInput = {
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.q ? { tutorProfile: { user: personMatches(query.q) } } : {}),
+    };
+    const [withdrawals, total] = await Promise.all([
+      this.prisma.withdrawal.findMany({
+        where,
+        include: adminWithdrawalInclude,
+        orderBy: { requestedAt: 'desc' },
+        skip: page.skip,
+        take: page.take,
+      }),
+      this.prisma.withdrawal.count({ where }),
+    ]);
 
-    return withdrawals.map((withdrawal) =>
-      this.serializeWithdrawal(withdrawal),
+    return paged(
+      withdrawals.map((withdrawal) => this.serializeWithdrawal(withdrawal)),
+      total,
+      page,
     );
   }
 
@@ -409,67 +529,226 @@ export class AdminOperationsService {
     return this.serializeWithdrawal(updated);
   }
 
-  async listAuditLogs() {
-    const logs = await this.prisma.adminAuditLog.findMany({
-      include: { actor: true },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
-    });
+  async listAuditLogs(query: AuditListQueryDto = {}) {
+    const page = pageArgs(query);
+    const where: Prisma.AdminAuditLogWhereInput = {
+      ...(query.action
+        ? { action: query.action }
+        : query.changesOnly === 'true'
+          ? {
+              action: {
+                notIn: Object.values(AdminAuditAction).filter((action) =>
+                  action.endsWith('_VIEWED'),
+                ),
+              },
+            }
+          : {}),
+      ...(query.q
+        ? {
+            OR: [
+              { actor: personMatches(query.q) },
+              { resourceType: { contains: query.q, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const [logs, total] = await Promise.all([
+      this.prisma.adminAuditLog.findMany({
+        where,
+        include: { actor: true },
+        orderBy: { createdAt: 'desc' },
+        skip: page.skip,
+        take: page.take,
+      }),
+      this.prisma.adminAuditLog.count({ where }),
+    ]);
 
-    return logs.map((log) => ({
-      id: log.id,
-      action: log.action,
-      resourceType: log.resourceType,
-      resourceId: log.resourceId,
-      reason: log.reason,
-      metadata: log.metadata,
-      createdAt: log.createdAt.toISOString(),
-      actor: {
-        id: log.actor.id,
-        fullName: log.actor.fullName,
-        email: log.actor.email,
-      },
-    }));
+    return paged(
+      logs.map((log) => ({
+        id: log.id,
+        action: log.action,
+        resourceType: log.resourceType,
+        resourceId: log.resourceId,
+        reason: log.reason,
+        metadata: log.metadata,
+        createdAt: log.createdAt.toISOString(),
+        actor: {
+          id: log.actor.id,
+          fullName: log.actor.fullName,
+          email: log.actor.email,
+        },
+      })),
+      total,
+      page,
+    );
   }
 
-  async listUsers(admin: AuthenticatedUser, role?: UserRole) {
-    const take = 200;
-    const users = await this.prisma.user.findMany({
-      where: {
-        deletedAt: null,
-        ...(role ? { role } : {}),
-      },
+  async listUsers(admin: AuthenticatedUser, query: UserListQueryDto = {}) {
+    const page = pageArgs(query);
+    const stages = await this.lifecycleStages();
+    const filters: Prisma.UserWhereInput[] = [{ deletedAt: null }];
+
+    if (query.role) filters.push({ role: query.role });
+    if (query.status) filters.push({ status: query.status });
+    if (query.q) {
+      filters.push({
+        OR: [...personMatches(query.q).OR, { phone: { contains: query.q } }],
+      });
+    }
+    if (query.segment === 'PARENT') {
+      // Someone who manages a child's profile or holds a live grant to one.
+      filters.push({
+        OR: [
+          { accessGrants: { some: { revokedAt: null } } },
+          { managedLearners: { some: { userId: null } } },
+        ],
+      });
+    } else if (query.segment) {
+      // Members are every learner account without a later stage.
+      const ids = [...stages]
+        .filter(([, stage]) =>
+          query.segment === 'MEMBER'
+            ? stage !== 'MEMBER'
+            : stage === query.segment,
+        )
+        .map(([userId]) => userId);
+      filters.push({
+        role: UserRole.STUDENT,
+        id: query.segment === 'MEMBER' ? { notIn: ids } : { in: ids },
+      });
+    }
+
+    const where = { AND: filters };
+    const [users, total] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        include: {
+          _count: { select: { studentBookings: true, payerPayments: true } },
+          tutorProfile: { select: { wallet: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip: page.skip,
+        take: page.take,
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+
+    await this.auditRead(admin, AdminAuditAction.USERS_VIEWED, 'user', {
+      endpoint: 'GET /admin/users',
+      filters: { role: query.role ?? null, segment: query.segment ?? null },
+      page: page.page,
+      resultCount: users.length,
+    });
+
+    return paged(
+      users.map((user) => ({
+        lifecycleStage:
+          user.role === UserRole.STUDENT
+            ? (stages.get(user.id) ?? ('MEMBER' as const))
+            : null,
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        phone: user.phone,
+        role: user.role,
+        status: user.status,
+        emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
+        createdAt: user.createdAt.toISOString(),
+        bookingCount: user._count.studentBookings,
+        paymentCount: user._count.payerPayments,
+        wallet: user.tutorProfile?.wallet
+          ? {
+              available: user.tutorProfile.wallet.availableBalance.toString(),
+              withdrawn: user.tutorProfile.wallet.withdrawnBalance.toString(),
+              currency: user.tutorProfile.wallet.currency,
+            }
+          : null,
+      })),
+      total,
+      page,
+    );
+  }
+
+  async listEnrollments(admin: AuthenticatedUser) {
+    const take = 500;
+    const now = new Date();
+    const enrollments = await this.prisma.enrollment.findMany({
       include: {
-        _count: {
-          select: {
-            studentBookings: true,
-            payerPayments: true,
-          },
+        learner: { include: { manager: true } },
+        tutorProfile: { include: { user: true } },
+        bookings: {
+          where: { deletedAt: null },
+          include: lifecycleBookingInclude,
+          orderBy: { startsAt: 'asc' },
         },
       },
       orderBy: { createdAt: 'desc' },
       take,
     });
 
-    await this.auditRead(admin, AdminAuditAction.USERS_VIEWED, 'user', {
-      endpoint: 'GET /admin/users',
-      filters: { role: role ?? null },
-      take,
-      resultCount: users.length,
-    });
+    await this.auditRead(
+      admin,
+      AdminAuditAction.ENROLLMENTS_VIEWED,
+      'enrollment',
+      {
+        endpoint: 'GET /admin/enrollments',
+        take,
+        resultCount: enrollments.length,
+      },
+    );
 
-    return users.map((user) => ({
-      id: user.id,
-      email: user.email,
-      fullName: user.fullName,
-      phone: user.phone,
-      role: user.role,
-      status: user.status,
-      emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
-      createdAt: user.createdAt.toISOString(),
-      bookingCount: user._count.studentBookings,
-      paymentCount: user._count.payerPayments,
+    return enrollments.map((item) => ({
+      id: item.id,
+      status: enrollmentStatus(item.bookings, now),
+      since: item.createdAt.toISOString(),
+      learner: {
+        id: item.learner.id,
+        fullName: item.learner.fullName,
+        email: item.learner.manager.email,
+      },
+      tutor: {
+        id: item.tutorProfile.id,
+        fullName: item.tutorProfile.user.fullName,
+        email: item.tutorProfile.user.email,
+      },
+      totalSessions: item.bookings.length,
+      completedSessions: item.bookings.filter(
+        (booking) => booking.status === BookingStatus.COMPLETED,
+      ).length,
+      overdueBookingIds: item.bookings
+        .filter((booking) => isExpired(booking, now))
+        .map((booking) => booking.id),
+      latestBookingId: item.bookings.at(-1)?.id ?? null,
     }));
+  }
+
+  /** Lifecycle stage of every account that has ever asked for a lesson. */
+  private async lifecycleStages() {
+    const learners = await this.prisma.learnerProfile.findMany({
+      include: {
+        enrollments: {
+          include: {
+            bookings: {
+              where: { deletedAt: null },
+              include: lifecycleBookingInclude,
+            },
+          },
+        },
+      },
+    });
+    const statuses = new Map<string, ReturnType<typeof enrollmentStatus>[]>();
+
+    for (const learner of learners) {
+      const own = statuses.get(learner.managerId) ?? [];
+      own.push(
+        ...learner.enrollments.map((item) => enrollmentStatus(item.bookings)),
+      );
+      statuses.set(learner.managerId, own);
+    }
+
+    return new Map<string, LifecycleStage>(
+      [...statuses].map(([userId, list]) => [userId, lifecycleStage(list)]),
+    );
   }
 
   async suspendUser(admin: AuthenticatedUser, id: string, reason?: string) {
@@ -599,9 +878,6 @@ export class AdminOperationsService {
       confirmedBookings,
       completedBookings,
       cancelledBookings,
-      paidPayments,
-      pendingPayments,
-      refundedPayments,
     ] = await this.prisma.$transaction([
       this.prisma.user.count({ where: { deletedAt: null } }),
       this.prisma.user.count({
@@ -660,29 +936,50 @@ export class AdminOperationsService {
       this.prisma.booking.count({
         where: { deletedAt: null, status: BookingStatus.CANCELLED },
       }),
-      this.prisma.payment.findMany({ where: { status: PaymentStatus.PAID } }),
-      this.prisma.payment.findMany({
-        where: { status: PaymentStatus.PENDING },
-      }),
-      this.prisma.payment.findMany({
-        where: { status: PaymentStatus.REFUNDED },
-      }),
     ]);
 
+    const money = await this.prisma.payment.groupBy({
+      by: ['status', 'payoutStatus'],
+      _count: { _all: true },
+      _sum: {
+        amount: true,
+        platformFeeAmount: true,
+        tutorPayoutAmount: true,
+      },
+    });
     const sum = (
-      items: Array<{
-        amount: Prisma.Decimal;
-        platformFeeAmount: Prisma.Decimal;
-        tutorPayoutAmount: Prisma.Decimal;
-      }>,
+      status: PaymentStatus,
       field: 'amount' | 'platformFeeAmount' | 'tutorPayoutAmount',
+      payoutStatus?: PayoutStatus,
     ) =>
-      items.reduce(
-        (total, item) => total.plus(item[field]),
-        new Prisma.Decimal(0),
-      );
+      money
+        .filter(
+          (row) =>
+            row.status === status &&
+            (!payoutStatus || row.payoutStatus === payoutStatus),
+        )
+        .reduce(
+          (total, row) => total.plus(row._sum[field] ?? 0),
+          new Prisma.Decimal(0),
+        )
+        .toString();
+    const count = (status: PaymentStatus) =>
+      money
+        .filter((row) => row.status === status)
+        .reduce((total, row) => total + row._count._all, 0);
+
+    const stages = await this.lifecycleStages();
+    const studentAccounts = await this.prisma.user.findMany({
+      where: { deletedAt: null, role: UserRole.STUDENT },
+      select: { id: true },
+    });
+    const lifecycle = { MEMBER: 0, ENROLLING: 0, STUDENT: 0, ALUMNI: 0 };
+    for (const { id } of studentAccounts) {
+      lifecycle[stages.get(id) ?? 'MEMBER'] += 1;
+    }
 
     const summary = {
+      lifecycle,
       users: {
         total: totalUsers,
         students,
@@ -706,26 +1003,24 @@ export class AdminOperationsService {
         cancelled: cancelledBookings,
       },
       payments: {
-        grossPaid: sum(paidPayments, 'amount').toString(),
-        platformFees: sum(paidPayments, 'platformFeeAmount').toString(),
-        tutorPayouts: sum(paidPayments, 'tutorPayoutAmount').toString(),
+        grossPaid: sum(PaymentStatus.PAID, 'amount'),
+        platformFees: sum(PaymentStatus.PAID, 'platformFeeAmount'),
+        tutorPayouts: sum(PaymentStatus.PAID, 'tutorPayoutAmount'),
         heldPayouts: sum(
-          paidPayments.filter(
-            (payment) => payment.payoutStatus === PayoutStatus.HELD,
-          ),
+          PaymentStatus.PAID,
           'tutorPayoutAmount',
-        ).toString(),
+          PayoutStatus.HELD,
+        ),
         releasedPayouts: sum(
-          paidPayments.filter(
-            (payment) => payment.payoutStatus === PayoutStatus.RELEASED,
-          ),
+          PaymentStatus.PAID,
           'tutorPayoutAmount',
-        ).toString(),
-        pendingAmount: sum(pendingPayments, 'amount').toString(),
-        refundedAmount: sum(refundedPayments, 'amount').toString(),
-        paidCount: paidPayments.length,
-        pendingCount: pendingPayments.length,
-        refundedCount: refundedPayments.length,
+          PayoutStatus.RELEASED,
+        ),
+        pendingAmount: sum(PaymentStatus.PENDING, 'amount'),
+        refundedAmount: sum(PaymentStatus.REFUNDED, 'amount'),
+        paidCount: count(PaymentStatus.PAID),
+        pendingCount: count(PaymentStatus.PENDING),
+        refundedCount: count(PaymentStatus.REFUNDED),
       },
     };
 
@@ -765,6 +1060,9 @@ export class AdminOperationsService {
       studentNote: booking.studentNote,
       cancellationReason: booking.cancellationReason,
       teachingMode: booking.teachingMode,
+      subject: booking.subject?.name ?? null,
+      cancelledBy: booking.cancelledBy?.role ?? null,
+      overdue: isExpired(booking, new Date()),
       createdAt: booking.createdAt.toISOString(),
       student: {
         id: booking.student.id,

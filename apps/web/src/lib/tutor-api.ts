@@ -1,6 +1,5 @@
 import { applyAuthHeaders } from "./auth-storage";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
+import { API_URL } from "@/lib/config";
 
 export type TutorVerificationStatus = "DRAFT" | "PENDING_REVIEW" | "APPROVED" | "REJECTED";
 export type TeachingMode = "ONLINE" | "OFFLINE" | "BOTH";
@@ -119,12 +118,6 @@ export type UpsertTutorProfilePayload = {
   subjects?: TutorSubjectInput[];
 };
 
-export type UploadUrlPayload = {
-  type: TutorDocumentType;
-  fileName: string;
-  mimeType: string;
-};
-
 async function request<T>(path: string, token: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   headers.set("Content-Type", "application/json");
@@ -188,17 +181,6 @@ export function deleteTutorAvailabilitySlot(token: string, id: string) {
     method: "DELETE",
     body: JSON.stringify({ id }),
   });
-}
-
-export function createTutorDocumentUploadUrl(token: string, payload: UploadUrlPayload) {
-  return request<{ uploadUrl: string; filePath: string; expiresIn: number }>(
-    "/tutors/documents/upload-url",
-    token,
-    {
-      method: "POST",
-      body: JSON.stringify(payload),
-    },
-  );
 }
 
 async function uploadForm<T>(path: string, token: string, formData: FormData): Promise<T> {

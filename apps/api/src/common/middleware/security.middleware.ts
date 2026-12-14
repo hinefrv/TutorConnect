@@ -30,7 +30,8 @@ export function securityMiddleware(
   response.on('finish', () => {
     const durationMs = Date.now() - startedAt;
     const method = request.method;
-    const url = request.originalUrl;
+    // Query strings hold what people searched for; the path is enough to debug.
+    const url = request.originalUrl.split('?')[0];
     const statusCode = response.statusCode;
     console.log(`${requestId} ${method} ${url} ${statusCode} ${durationMs}ms`);
   });

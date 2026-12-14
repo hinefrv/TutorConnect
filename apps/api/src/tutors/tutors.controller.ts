@@ -21,13 +21,13 @@ import { TutorDocumentType } from '@prisma/client';
 import { AuthenticatedUser } from '../auth/types/auth.types';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { TutorsService } from './tutors.service';
-import { UploadUrlDto } from './dto/upload-url.dto';
 import { UpsertTutorProfileDto } from './dto/upsert-tutor-profile.dto';
 import {
   CreateAvailabilitySlotDto,
   DeleteAvailabilitySlotDto,
   MyTutorAvailabilityQueryDto,
 } from './dto/tutor-availability.dto';
+import { sendPrivateFile } from '../common/send-private-file';
 
 type AuthenticatedRequest = Request & {
   user: AuthenticatedUser;
@@ -101,29 +101,15 @@ export class TutorsController {
   }
 
   @Get('documents/:id/file')
-  async getDocumentFile(
+  async downloadDocument(
     @Req() request: AuthenticatedRequest,
-    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Res() response: Response,
   ) {
-    const file = await this.tutorsService.getDocumentFile(request.user, id);
-    response.setHeader('Content-Type', file.contentType);
-    response.setHeader(
-      'Content-Disposition',
-      `inline; filename="${file.fileName}"`,
+    sendPrivateFile(
+      response,
+      await this.tutorsService.openDocument(request.user, id),
     );
-    response.setHeader('Cache-Control', 'private, no-store');
-    response.setHeader('X-Content-Type-Options', 'nosniff');
-    response.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    response.send(file.buffer);
-  }
-
-  @Post('documents/upload-url')
-  createUploadUrl(
-    @Req() request: AuthenticatedRequest,
-    @Body() dto: UploadUrlDto,
-  ) {
-    return this.tutorsService.createUploadUrl(request.user, dto);
   }
 
   @Post('me/avatar')

@@ -10,9 +10,12 @@ import {
   PaymentStatus,
   Prisma,
   UserRole,
+  AdminAuditAction,
 } from '@prisma/client';
 import { AuthenticatedUser } from '../auth/types/auth.types';
 import { NotificationsService } from '../notifications/notifications.service';
+import { pageArgs, paged, personMatches } from '../common/pagination';
+import { AdminReviewQueryDto } from './dto/admin-review.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateReviewDto } from './dto/create-review.dto';
 
@@ -146,6 +149,86 @@ export class ReviewsService {
       startsAt: booking.startsAt.toISOString(),
       endsAt: booking.endsAt.toISOString(),
     }));
+  }
+
+  /** Administrators see hidden reviews too, so that a decision can be undone. */
+  async listForModeration(query: AdminReviewQueryDto) {
+    const page = pageArgs(query);
+    const where: Prisma.ReviewWhereInput = {
+      ...(query.visibility
+        ? { deletedAt: query.visibility === 'HIDDEN' ? { not: null } : null }
+        : {}),
+      ...(query.rating ? { rating: query.rating } : {}),
+      ...(query.q
+        ? {
+            OR: [
+              { comment: { contains: query.q, mode: 'insensitive' } },
+              { student: personMatches(query.q) },
+              { tutorProfile: { user: personMatches(query.q) } },
+            ],
+          }
+        : {}),
+    };
+    const [reviews, total] = await Promise.all([
+      this.prisma.review.findMany({
+        where,
+        include: {
+          student: { select: { fullName: true } },
+          tutorProfile: { select: { user: { select: { fullName: true } } } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip: page.skip,
+        take: page.take,
+      }),
+      this.prisma.review.count({ where }),
+    ]);
+    return paged(
+      reviews.map((review) => ({
+        id: review.id,
+        rating: review.rating,
+        comment: review.comment,
+        studentName: review.student.fullName,
+        tutorName: review.tutorProfile.user.fullName,
+        hidden: review.deletedAt !== null,
+        createdAt: review.createdAt.toISOString(),
+      })),
+      total,
+      page,
+    );
+  }
+
+  /** Hiding takes a review off the public profile and out of the average. */
+  async setHidden(
+    actorId: string,
+    id: string,
+    hidden: boolean,
+    reason?: string,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.review.updateMany({
+        where: { id, deletedAt: hidden ? null : { not: null } },
+        data: { deletedAt: hidden ? new Date() : null },
+      });
+      if (!changed.count) {
+        throw new BadRequestException(
+          hidden ? 'review is not visible' : 'review is not hidden',
+        );
+      }
+      const review = await tx.review.findUniqueOrThrow({ where: { id } });
+      await this.recalculateTutorRating(tx, review.tutorProfileId);
+      await tx.adminAuditLog.create({
+        data: {
+          actorId,
+          action: hidden
+            ? AdminAuditAction.REVIEW_HIDDEN
+            : AdminAuditAction.REVIEW_RESTORED,
+          resourceType: 'review',
+          resourceId: id,
+          reason,
+        },
+      });
+    });
+    return { id, hidden };
   }
 
   private async recalculateTutorRating(

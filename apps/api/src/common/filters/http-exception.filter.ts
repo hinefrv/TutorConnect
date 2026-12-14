@@ -6,9 +6,13 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import type { PrismaService } from '../../prisma/prisma.service';
+import { recordSystemEvent } from '../system-events';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
+  constructor(private readonly prisma?: PrismaService) {}
+
   catch(exception: unknown, host: ArgumentsHost) {
     const context = host.switchToHttp();
     const response = context.getResponse<Response>();
@@ -20,6 +24,17 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const exceptionResponse =
       exception instanceof HttpException ? exception.getResponse() : null;
     const message = this.resolveMessage(exceptionResponse, exception);
+
+    if (this.prisma && status >= 500) {
+      // The class name only: an error message can quote user data.
+      void recordSystemEvent(this.prisma, {
+        kind: 'ERROR',
+        status,
+        method: request.method,
+        path: request.path,
+        message: exception instanceof Error ? exception.name : 'unknown error',
+      });
+    }
 
     response.status(status).json({
       success: false,

@@ -1,15 +1,18 @@
+# `docker compose up -d`                 database and Redis only (for npm run dev:*)
+# `docker compose --profile app up -d`   the whole application on this machine
+# Not a production deployment: no TLS, no reverse proxy, no backups.
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     container_name: tbp-postgres
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_DB: tutor_booking
       POSTGRES_USER: tutor_user
-      POSTGRES_PASSWORD: tutor_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tutor_password}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres17_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U tutor_user -d tutor_booking"]
       interval: 10s
@@ -20,13 +23,65 @@ services:
     image: redis:7-alpine
     container_name: tbp-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-volumes:
-  postgres_data:
+  stt:
+    profiles: [app]
+    build: ./apps/stt
+    restart: unless-stopped
+    volumes:
+      - stt_models:/models
 
+  api:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:3001"
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      DATABASE_URL: postgresql://tutor_user:${POSTGRES_PASSWORD:-tutor_password}@postgres:5432/tutor_booking?schema=public
+      REDIS_URL: redis://redis:6379
+      STT_URL: http://stt:8001
+      WEB_ORIGIN: http://localhost:3000
+      API_PUBLIC_URL: http://localhost:3001
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-}
+      EMAIL_DEV_MODE: ${EMAIL_DEV_MODE:-true}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
+    volumes:
+      - api_uploads:/app/apps/api/uploads
+      - api_private:/app/apps/api/private
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  postgres17_data:
+  stt_models:
+  api_uploads:
+  api_private:

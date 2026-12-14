@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { mkdir, readFile, writeFile } from 'fs/promises';
+import { mkdir, writeFile } from 'fs/promises';
 import { extname, resolve, sep } from 'path';
 import { randomUUID } from 'crypto';
 import {
@@ -21,13 +21,13 @@ import {
   UserRole,
 } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
+import { savePrivate, storedFilePath } from '../common/stored-files';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from '../auth/types/auth.types';
 import {
   AvailabilityRepeat,
   CreateAvailabilitySlotDto,
 } from './dto/tutor-availability.dto';
-import { UploadUrlDto } from './dto/upload-url.dto';
 import { UpsertTutorProfileDto } from './dto/upsert-tutor-profile.dto';
 import {
   SearchTutorsDto,
@@ -40,12 +40,7 @@ import {
   searchTokens,
 } from '../common/search-text';
 import { assertContentMatchesMime } from '../common/file-storage';
-import {
-  resolveKycDocumentDiskPath,
-  resolvePrivateUploadsRoot,
-  resolveUploadsRoot,
-  sanitizeDownloadFileName,
-} from '../common/kyc-document-file';
+import { resolveUploadsRoot } from '../common/kyc-document-file';
 
 const tutorProfileInclude = {
   user: true,
@@ -97,6 +92,11 @@ type MultipartFile = {
 const MIN_HOURLY_RATE = 50_000;
 const MAX_HOURLY_RATE = 5_000_000;
 const VN_TIMEZONE_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+const apiBaseUrl = () =>
+  (
+    process.env.API_PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 3001}`
+  ).replace(/\/+$/, '');
 
 @Injectable()
 export class TutorsService {
@@ -232,6 +232,8 @@ export class TutorsService {
         deletedAt: null,
         startsAt: {
           gte: start,
+          // a slot that has already started cannot be booked
+          gt: new Date(),
           lt: end,
         },
         isBooked: false,
@@ -253,6 +255,22 @@ export class TutorsService {
         isAvailable: !slot.isBooked,
       })),
     };
+  }
+
+  /** Open (unbooked, future) slots for tutors already known to be public. */
+  async listOpenSlots(tutorIds: string[], from: Date, to: Date) {
+    const now = new Date();
+
+    return this.prisma.availabilitySlot.findMany({
+      where: {
+        tutorProfileId: { in: tutorIds },
+        deletedAt: null,
+        isBooked: false,
+        startsAt: { gte: from > now ? from : now, lt: to },
+      },
+      select: { tutorProfileId: true, startsAt: true, endsAt: true },
+      orderBy: { startsAt: 'asc' },
+    });
   }
 
   async getMyProfile(user: AuthenticatedUser) {
@@ -521,19 +539,6 @@ export class TutorsService {
     );
   }
 
-  createUploadUrl(user: AuthenticatedUser, dto: UploadUrlDto) {
-    this.assertTutor(user);
-
-    const safeName = dto.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const objectKey = `tutor-documents/${user.id}/${Date.now()}-${safeName}`;
-
-    return {
-      uploadUrl: `mock://local-upload/${objectKey}`,
-      filePath: objectKey,
-      expiresIn: 900,
-    };
-  }
-
   async uploadAvatar(user: AuthenticatedUser, file?: MultipartFile) {
     this.assertTutor(user);
     this.assertUploadFile(file, ['image/jpeg', 'image/png', 'image/webp']);
@@ -572,9 +577,10 @@ export class TutorsService {
       create: { userId: user.id },
       update: {},
     });
-    const stored = await this.storePrivateUpload(
-      file,
+    const filePath = await savePrivate(
       `tutor-documents/${user.id}`,
+      file.mimetype,
+      file.buffer,
     );
 
     const document = await this.prisma.tutorDocument.create({
@@ -583,7 +589,7 @@ export class TutorsService {
         uploadedById: user.id,
         type,
         fileName: file.originalname,
-        filePath: stored.storagePath,
+        filePath,
         mimeType: file.mimetype || 'application/octet-stream',
         fileSizeBytes: file.size,
       },
@@ -592,51 +598,31 @@ export class TutorsService {
     return this.serializeDocument(document);
   }
 
-  async getDocumentFile(user: AuthenticatedUser, documentId: string) {
+  /** The only way to read an identity document: its owner, or a reviewing admin. */
+  async openDocument(user: AuthenticatedUser, id: string) {
     const document = await this.prisma.tutorDocument.findFirst({
-      where: { id: documentId, deletedAt: null },
-      include: {
-        tutorProfile: {
-          select: { userId: true },
-        },
-      },
+      where: { id, deletedAt: null },
+      include: { tutorProfile: { select: { userId: true } } },
     });
-
-    if (!document) {
-      throw new NotFoundException('document not found');
-    }
-
     const isAdmin =
       user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
-    const isOwner = document.tutorProfile.userId === user.id;
-
-    if (!isAdmin && !isOwner) {
-      throw new ForbiddenException(
-        'you do not have permission to view this document',
-      );
+    // Someone else's document looks exactly like a missing one.
+    if (!document || (!isAdmin && document.tutorProfile.userId !== user.id)) {
+      throw new NotFoundException('document not found');
     }
-
-    const diskPath = await resolveKycDocumentDiskPath(document.filePath);
-    if (!diskPath) {
-      throw new NotFoundException('document file not found');
+    const path = await storedFilePath(document.filePath);
+    if (document.tutorProfile.userId !== user.id) {
+      await this.prisma.adminAuditLog.create({
+        data: {
+          actorId: user.id,
+          action: AdminAuditAction.DOCUMENT_VIEWED,
+          resourceType: 'tutor_document',
+          resourceId: document.id,
+          metadata: { type: document.type },
+        },
+      });
     }
-
-    const buffer = await readFile(diskPath);
-    const allowedMimeTypes = new Set([
-      'image/jpeg',
-      'image/png',
-      'image/webp',
-      'application/pdf',
-    ]);
-    const contentType = allowedMimeTypes.has(document.mimeType)
-      ? document.mimeType
-      : 'application/octet-stream';
-
-    return {
-      buffer,
-      contentType,
-      fileName: sanitizeDownloadFileName(document.fileName),
-    };
+    return { path, mimeType: document.mimeType, fileName: document.fileName };
   }
 
   async listAdminTutors(status?: TutorVerificationStatus) {
@@ -1154,28 +1140,6 @@ export class TutorsService {
     };
   }
 
-  private async storePrivateUpload(file: MultipartFile, folder: string) {
-    const extension = this.resolveSafeExtension(file);
-    const safeFolder = folder.replace(/[^a-zA-Z0-9/_-]/g, '_');
-    const fileName = `${Date.now()}-${randomUUID()}${extension}`;
-    const relativePath = `${safeFolder}/${fileName}`;
-    const privateRoot = resolvePrivateUploadsRoot();
-    const absoluteDirectory = resolve(privateRoot, safeFolder);
-    const absolutePath = resolve(absoluteDirectory, fileName);
-
-    if (!absolutePath.startsWith(`${privateRoot}${sep}`)) {
-      throw new BadRequestException('invalid upload path');
-    }
-
-    await mkdir(absoluteDirectory, { recursive: true });
-    await writeFile(absolutePath, file.buffer);
-
-    return {
-      relativePath,
-      storagePath: `private-uploads/${relativePath}`,
-    };
-  }
-
   private extensionFromMime(mimeType: string) {
     switch (mimeType) {
       case 'image/jpeg':
@@ -1221,10 +1185,7 @@ export class TutorsService {
       return value;
     }
 
-    const baseUrl = (
-      process.env.API_PUBLIC_URL ??
-      `http://localhost:${process.env.PORT ?? 3001}`
-    ).replace(/\/+$/, '');
+    const baseUrl = apiBaseUrl();
 
     if (value.startsWith('/uploads/')) {
       return `${baseUrl}${value}`;
@@ -1366,15 +1327,6 @@ export class TutorsService {
     };
   }
 
-  private toProtectedDocumentUrl(documentId: string) {
-    const baseUrl = (
-      process.env.API_PUBLIC_URL ??
-      `http://localhost:${process.env.PORT ?? 3001}`
-    ).replace(/\/+$/, '');
-
-    return `${baseUrl}/api/v1/tutors/documents/${documentId}/file`;
-  }
-
   private serializeDocument(document: {
     id: string;
     type: TutorDocumentType;
@@ -1391,7 +1343,8 @@ export class TutorsService {
       type: document.type,
       status: document.status,
       fileName: document.fileName,
-      filePath: this.toProtectedDocumentUrl(document.id),
+      // Never the storage path: a link to the authorised download endpoint.
+      filePath: `${apiBaseUrl()}/api/v1/tutors/documents/${document.id}/file`,
       mimeType: document.mimeType,
       fileSizeBytes: document.fileSizeBytes,
       rejectionReason: document.rejectionReason,

@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useState } from "react";
 import { cn } from "./utils";
+import { API_ORIGIN } from "@/lib/config";
 
 type AvatarSize = "lg" | "md" | "sm" | "xl";
 
@@ -13,11 +14,9 @@ const sizeClasses: Record<AvatarSize, string> = {
   xl: "h-24 w-24 text-3xl",
 };
 
-const API_ASSET_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1").replace(/\/api\/v1\/?$/, "");
-
 function resolveAvatarSrc(src?: null | string) {
   if (!src) return "";
-  if (src.startsWith("/uploads/")) return `${API_ASSET_ORIGIN}${src}`;
+  if (src.startsWith("/uploads/")) return `${API_ORIGIN}${src}`;
   return src;
 }
 

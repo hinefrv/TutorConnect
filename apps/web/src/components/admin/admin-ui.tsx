@@ -243,7 +243,7 @@ export function AdminActionDialog({
   busy,
   confirmLabel,
   description,
-  note,
+  note = "",
   noteLabel = "Ghi chú xử lý",
   notePlaceholder,
   noteRequired = false,
@@ -257,13 +257,14 @@ export function AdminActionDialog({
   busy: boolean;
   confirmLabel: string;
   description: string;
-  note: string;
+  note?: string;
   noteLabel?: string;
   notePlaceholder?: string;
   noteRequired?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
-  onNoteChange: (value: string) => void;
+  /** Omit for a plain confirmation without a note field. */
+  onNoteChange?: (value: string) => void;
   open: boolean;
   title: string;
   tone?: "danger" | "primary";
@@ -280,6 +281,7 @@ export function AdminActionDialog({
       role={tone === "danger" ? "alertdialog" : "dialog"}
       title={title}
     >
+      {onNoteChange ? (
       <div className="p-6">
         <label className="block">
           <span className="mb-2 block text-sm font-bold text-[var(--on-surface)]">{noteLabel}</span>
@@ -293,6 +295,7 @@ export function AdminActionDialog({
         </label>
         {noteRequired && !note.trim() ? <p className="mt-2 text-xs font-semibold text-[var(--error)]">Vui lòng nhập lý do trước khi xác nhận.</p> : null}
       </div>
+      ) : null}
       <footer className="grid grid-cols-2 gap-3 bg-[var(--surface-container-low)] p-4">
         <Button disabled={busy} onClick={onCancel} variant="outline">
           Giữ lại
@@ -370,4 +373,22 @@ export function WithdrawalStatusBadge({ status }: { status: string }) {
   };
   const item = meta[status] || { label: status, tone: "neutral" as StatusTone };
   return <StatusBadge tone={item.tone}>{item.label}</StatusBadge>;
+}
+
+export function AdminPager({ loading, onPage, page, pageCount, total }: { loading: boolean; onPage: (page: number) => void; page: number; pageCount: number; total: number }) {
+  return (
+    <nav aria-label="Phân trang" className="flex flex-wrap items-center justify-between gap-3">
+      <p aria-live="polite" className="text-sm font-semibold text-[var(--on-surface-variant)]">
+        {loading ? "Đang tải..." : `${total} kết quả · trang ${page}/${pageCount}`}
+      </p>
+      <div className="flex gap-2">
+        <Button disabled={loading || page <= 1} onClick={() => onPage(page - 1)} size="md" variant="outline">
+          Trang trước
+        </Button>
+        <Button disabled={loading || page >= pageCount} onClick={() => onPage(page + 1)} size="md" variant="outline">
+          Trang sau
+        </Button>
+      </div>
+    </nav>
+  );
 }

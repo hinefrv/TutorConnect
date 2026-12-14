@@ -71,6 +71,26 @@ function createPaidPayment(overrides: Partial<any> = {}) {
   };
 }
 
+// The extra lookups create() makes besides the slot and the booking.
+function lifecycleMocks() {
+  return {
+    $executeRaw: jest.fn(),
+    user: {
+      findUnique: jest.fn().mockResolvedValue({
+        id: student.id,
+        fullName: 'Student',
+        status: UserStatus.ACTIVE,
+      }),
+    },
+    learnerProfile: {
+      upsert: jest.fn().mockResolvedValue({ id: 'learner-1' }),
+    },
+    enrollment: {
+      upsert: jest.fn().mockResolvedValue({ id: 'enrollment-1' }),
+    },
+  };
+}
+
 function createNotificationsMock() {
   return {
     create: jest.fn(),
@@ -92,6 +112,7 @@ describe('BookingsService', () => {
         userId: tutor.id,
         hourlyRate: new Prisma.Decimal(200000),
         teachingMode: TeachingMode.BOTH,
+        subjects: [],
         verificationStatus: TutorVerificationStatus.APPROVED,
         deletedAt: null,
         user: {
@@ -110,6 +131,7 @@ describe('BookingsService', () => {
       teachingMode: TeachingMode.OFFLINE,
     });
     const tx = {
+      ...lifecycleMocks(),
       availabilitySlot: {
         findUnique: jest.fn().mockResolvedValue(slot),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -136,6 +158,8 @@ describe('BookingsService', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           studentId: student.id,
+          learnerId: 'learner-1',
+          enrollmentId: 'enrollment-1',
           teachingMode: TeachingMode.OFFLINE,
         }),
       }),
@@ -174,6 +198,7 @@ describe('BookingsService', () => {
       },
     };
     const tx = {
+      ...lifecycleMocks(),
       availabilitySlot: {
         findUnique: jest.fn().mockResolvedValue(slot),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -224,6 +249,7 @@ describe('BookingsService', () => {
       },
     );
     const tx = {
+      ...lifecycleMocks(),
       availabilitySlot: {
         findUnique: jest.fn().mockResolvedValue(slot),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -254,11 +280,13 @@ describe('BookingsService', () => {
         verificationStatus: TutorVerificationStatus.APPROVED,
         deletedAt: null,
         teachingMode: TeachingMode.BOTH,
+        subjects: [],
         hourlyRate: new Prisma.Decimal(200000),
         user: { status: UserStatus.ACTIVE, deletedAt: null },
       },
     };
     const tx = {
+      ...lifecycleMocks(),
       availabilitySlot: { findUnique: jest.fn().mockResolvedValue(slot) },
       booking: { findFirst: jest.fn().mockResolvedValue(null) },
     };
@@ -313,10 +341,14 @@ describe('BookingsService', () => {
       status: BookingStatus.COMPLETED,
     });
     const tx = {
-      payment: { update: jest.fn() },
+      payment: {
+        findUnique: jest.fn().mockResolvedValue(payment),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       tutorWallet: { upsert: jest.fn() },
       booking: {
-        update: jest.fn().mockResolvedValue(completed),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(completed),
         count: jest.fn().mockResolvedValue(5),
       },
       tutorProfile: { update: jest.fn() },
@@ -330,7 +362,7 @@ describe('BookingsService', () => {
 
     const result = await service.complete(tutor as any, booking.id);
 
-    expect(tx.payment.update).toHaveBeenCalledWith(
+    expect(tx.payment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ payoutStatus: PayoutStatus.RELEASED }),
       }),
@@ -392,8 +424,14 @@ describe('BookingsService', () => {
     });
     const tx = {
       availabilitySlot: { update: jest.fn() },
-      payment: { update: jest.fn() },
-      booking: { update: jest.fn().mockResolvedValue(cancelled) },
+      payment: {
+        findUnique: jest.fn().mockResolvedValue(payment),
+        update: jest.fn(),
+      },
+      booking: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(cancelled),
+      },
     };
     const prisma = {
       booking: { findFirst: jest.fn().mockResolvedValue(booking) },
@@ -448,6 +486,7 @@ describe('BookingsService', () => {
       },
     };
     const tx = {
+      ...lifecycleMocks(),
       availabilitySlot: { findUnique: jest.fn().mockResolvedValue(slot) },
       booking: { findFirst: jest.fn().mockResolvedValue({ id: 'existing-1' }) },
     };
@@ -475,5 +514,108 @@ describe('BookingsService', () => {
     await expect(
       service.cancel(student as any, booking.id, 'Quá giờ'),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('lets a student withdraw a request the tutor never answered', async () => {
+    const booking = createBooking({
+      status: BookingStatus.PENDING,
+      startsAt: new Date(Date.now() - 60_000),
+    });
+    const tx = {
+      availabilitySlot: { update: jest.fn() },
+      payment: { findUnique: jest.fn().mockResolvedValue(null) },
+      booking: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest
+          .fn()
+          .mockResolvedValue({ ...booking, status: BookingStatus.CANCELLED }),
+      },
+    };
+    const service = new BookingsService(
+      {
+        booking: { findFirst: jest.fn().mockResolvedValue(booking) },
+        $transaction: jest.fn((callback) => callback(tx)),
+      } as any,
+      createNotificationsMock() as any,
+    );
+
+    await service.cancel(student as any, booking.id);
+
+    expect(tx.booking.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ cancelledById: student.id }),
+      }),
+    );
+  });
+
+  it('refunds a paid booking and writes an audit log when an admin cancels it', async () => {
+    const booking = createBooking({ payment: createPaidPayment() });
+    const tx = {
+      availabilitySlot: { update: jest.fn() },
+      payment: {
+        findUnique: jest.fn().mockResolvedValue(booking.payment),
+        update: jest.fn(),
+      },
+      booking: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(booking),
+      },
+      adminAuditLog: { create: jest.fn() },
+    };
+    const service = new BookingsService(
+      {
+        booking: { findFirst: jest.fn().mockResolvedValue(booking) },
+        $transaction: jest.fn((callback) => callback(tx)),
+      } as any,
+      createNotificationsMock() as any,
+    );
+
+    await service.cancelAsAdmin(
+      { id: 'admin-1', role: UserRole.ADMIN } as any,
+      booking.id,
+      'Gia sư nghỉ',
+    );
+
+    expect(tx.payment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: PaymentStatus.REFUNDED }),
+      }),
+    );
+    expect(tx.adminAuditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'BOOKING_CANCELLED_BY_ADMIN',
+        reason: 'Gia sư nghỉ',
+      }),
+    });
+  });
+
+  it.each([
+    ['a follower', 'VIEW', false],
+    ['a guardian', 'MANAGE', true],
+  ])('shows %s the lesson, money only if allowed', async (_, level, pays) => {
+    const booking = createBooking({
+      studentNote: 'private',
+      payment: createPaidPayment(),
+      learner: {
+        userId: student.id,
+        managerId: student.id,
+        grants: [{ userId: 'parent-1', level, revokedAt: null }],
+      },
+    });
+    const service = new BookingsService(
+      { booking: { findFirst: jest.fn().mockResolvedValue(booking) } } as any,
+      createNotificationsMock() as any,
+    );
+    const parent = { id: 'parent-1', role: UserRole.STUDENT } as any;
+
+    const result = await service.getOne(parent, booking.id);
+
+    expect(result.viewer).toBe('OBSERVER');
+    expect(result.studentNote).toBeNull();
+    expect(result.payment !== null).toBe(pays);
+    await expect(service.cancel(parent, booking.id)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
   });
 });

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useAdminList } from "@/components/admin/use-admin-list";
 import { AdminLayout } from "@/components/admin/admin-layout";
 import {
   AdminActionDialog,
@@ -12,6 +13,7 @@ import {
   AdminMetricGrid,
   AdminPage,
   AdminPageHeader,
+  AdminPager,
   AdminSearchField,
   AdminSelectField,
   AdminTableLoading,
@@ -24,10 +26,11 @@ import {
 import { Avatar, Button, DataTable, DataTableBody, DataTableHead } from "@/components/ui";
 import {
   AdminPayment,
-  AdminPaymentProvider,
   AdminPaymentStatus,
+  AdminSummary,
   AdminWithdrawal,
   getAdminPayments,
+  getAdminSummary,
   getAdminWithdrawals,
   markAdminWithdrawalPaid,
   markAdminWithdrawalProcessing,
@@ -35,10 +38,9 @@ import {
   rejectAdminWithdrawal,
 } from "@/lib/admin-api";
 import { getAccessToken } from "@/lib/auth-storage";
-import { createSearchMatcher } from "@/lib/search-text";
 
 type StatusFilter = "ALL" | AdminPaymentStatus;
-type ProviderFilter = "ALL" | AdminPaymentProvider;
+type WithdrawalFilter = "ALL" | AdminWithdrawal["status"];
 type PendingPaymentDialog =
   | { payment: AdminPayment; type: "refund-payment" }
   | { type: "reject-withdrawal"; withdrawal: AdminWithdrawal }
@@ -53,57 +55,39 @@ function date(value: string) {
 }
 
 export default function AdminPaymentsPage() {
-  const [payments, setPayments] = useState<AdminPayment[]>([]);
-  const [withdrawals, setWithdrawals] = useState<AdminWithdrawal[]>([]);
   const [status, setStatus] = useState<StatusFilter>("ALL");
-  const [provider, setProvider] = useState<ProviderFilter>("ALL");
   const [query, setQuery] = useState("");
+  const [payoutQueue, setPayoutQueue] = useState<WithdrawalFilter>("ALL");
   const [busyId, setBusyId] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [actionError, setError] = useState("");
   const [pendingDialog, setPendingDialog] = useState<PendingPaymentDialog>(null);
   const [dialogNote, setDialogNote] = useState("");
+  const [summary, setSummary] = useState<AdminSummary | null>(null);
+  const payments = useAdminList<AdminPayment>(getAdminPayments, { q: query.trim(), status });
+  const withdrawals = useAdminList<AdminWithdrawal>(getAdminWithdrawals, { status: payoutQueue });
+  const error = actionError || payments.error || withdrawals.error;
+  const hasFilters = Boolean(query.trim()) || status !== "ALL";
 
-  useEffect(() => {
+  const loadSummary = useCallback(() => {
     const token = getAccessToken();
-    if (!token) return;
-    const highlightedPaymentId = new URLSearchParams(window.location.search).get("paymentId");
-    if (highlightedPaymentId) queueMicrotask(() => setQuery(highlightedPaymentId));
-    Promise.all([getAdminPayments(token), getAdminWithdrawals(token)])
-      .then(([paymentItems, withdrawalItems]) => {
-        setPayments(paymentItems);
-        setWithdrawals(withdrawalItems);
-      })
-      .catch((requestError) => setError(requestError instanceof Error ? requestError.message : "Không thể tải thanh toán."))
-      .finally(() => setLoading(false));
+    if (token) getAdminSummary(token).then(setSummary).catch(() => setSummary(null));
   }, []);
 
-  const filtered = useMemo(() => {
-    const matchesQuery = createSearchMatcher(query);
-    return payments.filter((payment) => {
-      const matchesStatus = status === "ALL" || payment.status === status;
-      const matchesProvider = provider === "ALL" || payment.provider === provider;
-      const haystack = `${payment.id} ${payment.student.fullName} ${payment.student.email} ${payment.tutor.fullName} ${payment.provider}`;
-      return matchesStatus && matchesProvider && matchesQuery(haystack);
-    });
-  }, [payments, provider, query, status]);
+  useEffect(() => {
+    const highlighted = new URLSearchParams(window.location.search).get("paymentId");
+    if (highlighted) queueMicrotask(() => setQuery(highlighted));
+    loadSummary();
+  }, [loadSummary]);
 
-  const paid = payments.filter((payment) => payment.status === "PAID");
-  const refunded = payments.filter((payment) => payment.status === "REFUNDED");
-  const pending = payments.filter((payment) => payment.status === "PENDING");
-  const withdrawalQueue = withdrawals.filter((withdrawal) => withdrawal.status === "PENDING" || withdrawal.status === "PROCESSING");
-  const hasFilters = Boolean(query.trim()) || status !== "ALL" || provider !== "ALL";
-
-  async function reload(token: string) {
-    const [paymentItems, withdrawalItems] = await Promise.all([getAdminPayments(token), getAdminWithdrawals(token)]);
-    setPayments(paymentItems);
-    setWithdrawals(withdrawalItems);
+  function reload() {
+    payments.reload();
+    withdrawals.reload();
+    loadSummary();
   }
 
   function clearFilters() {
     setQuery("");
     setStatus("ALL");
-    setProvider("ALL");
   }
 
   function openRefundDialog(payment: AdminPayment) {
@@ -135,7 +119,7 @@ export default function AdminPaymentsPage() {
       } else {
         await rejectAdminWithdrawal(token, pendingDialog.withdrawal.id, dialogNote.trim());
       }
-      await reload(token);
+      reload();
       setPendingDialog(null);
       setDialogNote("");
     } catch (requestError) {
@@ -154,7 +138,7 @@ export default function AdminPaymentsPage() {
     try {
       if (action === "processing") await markAdminWithdrawalProcessing(token, id);
       if (action === "paid") await markAdminWithdrawalPaid(token, id);
-      await reload(token);
+      reload();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Không thể cập nhật yêu cầu rút tiền.");
     } finally {
@@ -163,7 +147,7 @@ export default function AdminPaymentsPage() {
   }
 
   return (
-    <AdminLayout active="payments" searchPlaceholder="Tìm giao dịch, học viên hoặc gia sư...">
+    <AdminLayout active="payments">
       <AdminPage>
         <AdminPageHeader
           description="Theo dõi thanh toán, hoàn tiền, trạng thái giữ tiền và yêu cầu rút tiền của gia sư."
@@ -173,12 +157,27 @@ export default function AdminPaymentsPage() {
         {error ? <AdminAlert>{error}</AdminAlert> : null}
 
         <AdminMetricGrid>
-          <AdminMetric icon="payments" label="Tiền học đã thu" note={`${paid.length} giao dịch paid`} tone="success" value={money(paid.reduce((sum, payment) => sum + Number(payment.amount), 0))} />
-          <AdminMetric icon="account_balance_wallet" label="Phí nền tảng" note="Theo payment paid" tone="warning" value={money(paid.reduce((sum, payment) => sum + Number(payment.platformFeeAmount || 0), 0))} />
-          <AdminMetric icon="assignment_return" label="Đã hoàn tiền" note={`${refunded.length} giao dịch`} tone="info" value={money(refunded.reduce((sum, payment) => sum + Number(payment.amount), 0))} />
-          <AdminMetric icon="pending_actions" label="Cần xử lý" note={`${pending.length} pending · ${withdrawalQueue.length} rút tiền`} tone="danger" value={pending.length + withdrawalQueue.length} />
+          <AdminMetric icon="payments" label="Tiền học đã thu" note={`${summary?.payments.paidCount ?? 0} giao dịch đã trả`} tone="success" value={summary ? money(summary.payments.grossPaid) : "-"} />
+          <AdminMetric icon="account_balance_wallet" label="Phí nền tảng" note="Trên giao dịch đã trả" tone="warning" value={summary ? money(summary.payments.platformFees) : "-"} />
+          <AdminMetric icon="assignment_return" label="Đã hoàn tiền" note={`${summary?.payments.refundedCount ?? 0} giao dịch`} tone="info" value={summary ? money(summary.payments.refundedAmount) : "-"} />
+          <AdminMetric icon="pending_actions" label="Chờ thanh toán" note="Chưa hoàn tất" tone="danger" value={summary?.payments.pendingCount ?? "-"} />
         </AdminMetricGrid>
 
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h2 className="text-lg font-black">Yêu cầu rút tiền</h2>
+          <AdminSelectField<WithdrawalFilter>
+            label="Trạng thái rút tiền"
+            onChange={setPayoutQueue}
+            options={[
+              { label: "Tất cả", value: "ALL" },
+              { label: "Chờ xử lý", value: "PENDING" },
+              { label: "Đang xử lý", value: "PROCESSING" },
+              { label: "Đã chi", value: "PAID" },
+              { label: "Từ chối", value: "REJECTED" },
+            ]}
+            value={payoutQueue}
+          />
+        </div>
         <DataTable tableClassName="min-w-[980px]">
           <DataTableHead>
             <tr>
@@ -191,10 +190,10 @@ export default function AdminPaymentsPage() {
             </tr>
           </DataTableHead>
           <DataTableBody>
-            {loading ? (
+            {withdrawals.loading ? (
               <AdminTableLoading colSpan={6} rows={4} />
-            ) : withdrawals.length ? (
-              withdrawals.map((withdrawal) => (
+            ) : withdrawals.items.length ? (
+              withdrawals.items.map((withdrawal) => (
                 <tr className="transition hover:bg-[var(--surface-container-low)]" key={withdrawal.id}>
                   <td className="px-5 py-4">
                     <AdminUserCell avatar={<Avatar name={withdrawal.tutor.fullName} />} email={withdrawal.tutor.email} name={withdrawal.tutor.fullName} />
@@ -234,9 +233,10 @@ export default function AdminPaymentsPage() {
             )}
           </DataTableBody>
         </DataTable>
+        <AdminPager loading={withdrawals.loading} onPage={withdrawals.setPage} page={withdrawals.page} pageCount={withdrawals.pageCount} total={withdrawals.total} />
 
-        <AdminToolbar resultLabel={`${filtered.length}/${payments.length} giao dịch đang hiển thị`}>
-          <AdminSearchField onChange={setQuery} placeholder="Mã giao dịch, học viên, gia sư, provider..." value={query} />
+        <AdminToolbar resultLabel={`${payments.total} giao dịch phù hợp`}>
+          <AdminSearchField onChange={setQuery} placeholder="Mã giao dịch đầy đủ, người trả, gia sư..." value={query} />
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <AdminSelectField<StatusFilter>
               label="Trạng thái"
@@ -250,17 +250,6 @@ export default function AdminPaymentsPage() {
                 { label: "Đã hủy", value: "CANCELLED" },
               ]}
               value={status}
-            />
-            <AdminSelectField<ProviderFilter>
-              label="Nhà cung cấp"
-              onChange={setProvider}
-              options={[
-                { label: "Tất cả", value: "ALL" },
-                { label: "Mock", value: "MOCK" },
-                { label: "VNPay", value: "VNPAY" },
-                { label: "MoMo", value: "MOMO" },
-              ]}
-              value={provider}
             />
             <AdminClearFiltersButton disabled={!hasFilters} onClick={clearFilters} />
           </div>
@@ -281,10 +270,10 @@ export default function AdminPaymentsPage() {
             </tr>
           </DataTableHead>
           <DataTableBody>
-            {loading ? (
+            {payments.loading ? (
               <AdminTableLoading colSpan={9} rows={6} />
-            ) : filtered.length ? (
-              filtered.map((payment) => (
+            ) : payments.items.length ? (
+              payments.items.map((payment) => (
                 <tr className="transition hover:bg-[var(--surface-container-low)]" key={payment.id}>
                   <td className="px-5 py-4">
                     <p className="font-black text-[var(--primary)]">#{payment.id.slice(0, 8).toUpperCase()}</p>
@@ -331,6 +320,7 @@ export default function AdminPaymentsPage() {
             )}
           </DataTableBody>
         </DataTable>
+        <AdminPager loading={payments.loading} onPage={payments.setPage} page={payments.page} pageCount={payments.pageCount} total={payments.total} />
 
         <AdminActionDialog
           busy={Boolean(busyId)}

@@ -117,6 +117,7 @@ describe('AdminOperationsService', () => {
     const prisma = {
       booking: {
         findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
       },
       adminAuditLog: { create: jest.fn() },
     };
@@ -129,7 +130,7 @@ describe('AdminOperationsService', () => {
 
     const result = await service.listBookings(admin);
 
-    expect(result).toEqual([]);
+    expect(result).toEqual({ items: [], total: 0, page: 1, pageSize: 20 });
     expect(prisma.adminAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         actorId: admin.id,
@@ -138,7 +139,7 @@ describe('AdminOperationsService', () => {
         resourceId: null,
         metadata: expect.objectContaining({
           endpoint: 'GET /admin/bookings',
-          take: 200,
+          page: 1,
           resultCount: 0,
           viewedAt: expect.any(String),
         }),
@@ -150,7 +151,9 @@ describe('AdminOperationsService', () => {
     const prisma = {
       user: {
         findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
       },
+      learnerProfile: { findMany: jest.fn().mockResolvedValue([]) },
       adminAuditLog: { create: jest.fn() },
     };
     const service = new AdminOperationsService(
@@ -160,9 +163,9 @@ describe('AdminOperationsService', () => {
       } as any,
     );
 
-    const result = await service.listUsers(admin, UserRole.STUDENT);
+    const result = await service.listUsers(admin, { role: UserRole.STUDENT });
 
-    expect(result).toEqual([]);
+    expect(result).toEqual({ items: [], total: 0, page: 1, pageSize: 20 });
     expect(prisma.adminAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         actorId: admin.id,
@@ -171,8 +174,8 @@ describe('AdminOperationsService', () => {
         resourceId: null,
         metadata: expect.objectContaining({
           endpoint: 'GET /admin/users',
-          filters: { role: UserRole.STUDENT },
-          take: 200,
+          filters: { role: UserRole.STUDENT, segment: null },
+          page: 1,
           resultCount: 0,
         }),
       }),
@@ -181,10 +184,11 @@ describe('AdminOperationsService', () => {
 
   it('audits admin summary reads', async () => {
     const prisma = {
-      user: { count: jest.fn() },
+      user: { count: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
+      learnerProfile: { findMany: jest.fn().mockResolvedValue([]) },
       tutorProfile: { count: jest.fn() },
       booking: { count: jest.fn() },
-      payment: { findMany: jest.fn() },
+      payment: { groupBy: jest.fn().mockResolvedValue([]) },
       adminAuditLog: { create: jest.fn() },
       $transaction: jest
         .fn()
@@ -238,7 +242,7 @@ describe('AdminOperationsService', () => {
     const prisma = {
       payment: {
         findUnique: jest.fn().mockResolvedValue(payment),
-        update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: jest.fn().mockResolvedValue({
           ...payment,
           status: PaymentStatus.REFUNDED,
@@ -268,9 +272,9 @@ describe('AdminOperationsService', () => {
       'student cancellation',
     );
 
-    expect(prisma.payment.update).toHaveBeenCalledWith(
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: payment.id },
+        where: expect.objectContaining({ id: payment.id }),
         data: expect.objectContaining({
           status: PaymentStatus.REFUNDED,
           payoutStatus: PayoutStatus.REFUNDED,
@@ -301,7 +305,7 @@ describe('AdminOperationsService', () => {
     const prisma = {
       payment: {
         findUnique: jest.fn().mockResolvedValue(payment),
-        update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: jest.fn().mockResolvedValue(refundedPayment),
       },
       booking: { update: jest.fn() },
@@ -311,7 +315,7 @@ describe('AdminOperationsService', () => {
           id: 'wallet-1',
           availableBalance: new Prisma.Decimal(200000),
         }),
-        update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       adminAuditLog: { create: jest.fn() },
       $transaction: jest.fn((callback) => callback(prisma)),
@@ -327,8 +331,11 @@ describe('AdminOperationsService', () => {
       'admin refund',
     );
 
-    expect(prisma.tutorWallet.update).toHaveBeenCalledWith({
-      where: { id: 'wallet-1' },
+    expect(prisma.tutorWallet.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'wallet-1',
+        availableBalance: { gte: payment.tutorPayoutAmount },
+      },
       data: {
         availableBalance: { decrement: payment.tutorPayoutAmount },
       },

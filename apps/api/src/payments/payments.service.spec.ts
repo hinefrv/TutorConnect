@@ -83,7 +83,8 @@ describe('PaymentsService', () => {
       booking: { findFirst: jest.fn().mockResolvedValue(booking) },
       payment: {
         findUnique: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockResolvedValue(payment),
+        createMany: jest.fn(),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(payment),
       },
     };
     const service = new PaymentsService(
@@ -96,7 +97,7 @@ describe('PaymentsService', () => {
       provider: PaymentProvider.MOCK,
     });
 
-    expect(prisma.payment.create).toHaveBeenCalledWith(
+    expect(prisma.payment.createMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           amount: booking.grossAmountSnapshot,

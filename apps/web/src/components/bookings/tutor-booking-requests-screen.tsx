@@ -334,7 +334,7 @@ function OpenSlotsPanel({ slots }: { slots: TutorAvailabilitySlot[] }) {
     <Card>
       <CardHeader
         action={
-          <Link className="text-sm font-bold text-[var(--primary)] hover:underline" href="/tutor/schedule">
+          <Link className="inline-flex min-h-6 items-center text-sm font-bold text-[var(--primary)] hover:underline" href="/tutor/schedule">
             Mở lịch dạy
           </Link>
         }

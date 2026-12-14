@@ -17,10 +17,10 @@ import {
 import { getSubjects, Subject } from "@/lib/tutor-api";
 import { matchesSearchTokens, normalizeSearchText, searchTokens } from "@/lib/search-text";
 import { Badge, FeedbackState, Icon, Skeleton } from "@/components/ui";
+import { API_ORIGIN } from "@/lib/config";
 
 type ScreenState = "loading" | "ready" | "empty" | "error";
 
-const API_ASSET_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1").replace(/\/api\/v1\/?$/, "");
 const VN_TIME_ZONE = "Asia/Ho_Chi_Minh";
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 
@@ -35,7 +35,7 @@ function nextVnWeekStartIso(now = new Date()) {
 
 function resolveImageSrc(src?: string | null) {
   if (!src) return "";
-  if (src.startsWith("/uploads/")) return `${API_ASSET_ORIGIN}${src}`;
+  if (src.startsWith("/uploads/")) return `${API_ORIGIN}${src}`;
   return src;
 }
 
@@ -361,7 +361,7 @@ export function TutorSearchScreen() {
             </select>
           </div>
 
-          <div className="ml-auto flex shrink-0 items-center justify-between gap-3">
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
             <span className="whitespace-nowrap text-xs font-medium tabular-nums text-[var(--on-surface-variant)] sm:text-sm">
               {effectiveState === "ready" ? `${total} gia sư phù hợp` : effectiveState === "loading" ? "Đang tìm..." : "0 gia sư"}
             </span>

@@ -99,7 +99,7 @@ export function AdminTutorDetailScreen({ initialStatus, tutorId }: { initialStat
   }
 
   return (
-    <AdminLayout active="tutors" searchPlaceholder="Tìm hồ sơ gia sư...">
+    <AdminLayout active="tutors">
       <AdminPage>
         <AdminPageHeader
           actions={<TutorStatusBadge status={status} />}

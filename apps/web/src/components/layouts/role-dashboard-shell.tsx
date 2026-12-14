@@ -4,98 +4,49 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { BrandLogo } from "@/components/brand-logo";
+import { PublicShell } from "@/components/discovery/public-shell";
 import { Avatar, Badge, Button, Icon } from "@/components/ui";
 import { getCurrentUser, type PublicUser } from "@/lib/api";
 import { clearTokens, getAccessToken } from "@/lib/auth-storage";
+import { getLearningMe, type LearningMe } from "@/lib/learning-api";
+import { visibleNav, type DashboardRole, type DashboardSection, type NavItem } from "@/lib/workspace-nav";
+import { useSelectedLearner } from "@/lib/selected-learner";
 import { getMyNotifications, markAllNotificationsRead, markNotificationRead, type NotificationItem } from "@/lib/notification-api";
 import { getMyTutorProfile, type TutorProfile } from "@/lib/tutor-api";
 
-export type DashboardRole = "admin" | "tutor" | "student";
-export type DashboardSection =
-  | "dashboard"
-  | "tutors"
-  | "students"
-  | "bookings"
-  | "bookingRequests"
-  | "payments"
-  | "messages"
-  | "reviews"
-  | "profile"
-  | "approvals"
-  | "settings";
-
-type NavItem = {
-  href: string;
-  icon: string;
-  key: DashboardSection;
-  label: string;
-};
+export type { DashboardRole, DashboardSection };
 
 const ROLE_LABELS: Record<
   DashboardRole,
-  { action?: { href: string; icon: string; label: string; variant: "payment" | "primary" | "secondary" }; defaultName: string; search: string; subtitle: string; title: string }
+  { action?: { href: string; icon: string; label: string }; defaultName: string; subtitle: string; title: string }
 > = {
   admin: {
-    action: { href: "/admin/tutors", icon: "verified_user", label: "Duyệt hồ sơ", variant: "primary" },
+    action: { href: "/admin/tutors", icon: "verified_user", label: "Duyệt hồ sơ" },
     defaultName: "Quản trị viên",
-    search: "Tìm mã, người dùng hoặc nội dung...",
     subtitle: "Bộ quản trị",
     title: "Tutor Admin",
   },
-  tutor: {
-    defaultName: "Gia sư",
-    search: "Tìm lịch dạy, học sinh hoặc tin nhắn...",
-    subtitle: "Không gian gia sư",
-    title: "TutorConnect",
-  },
+  tutor: { defaultName: "Gia sư", subtitle: "Không gian gia sư", title: "TutorConnect" },
   student: {
-    action: { href: "/tutors", icon: "event_available", label: "Đặt lịch học", variant: "payment" },
+    action: { href: "/tutors", icon: "event_available", label: "Đặt lịch học" },
     defaultName: "Học viên",
-    search: "Tìm gia sư, lịch học hoặc thanh toán...",
-    subtitle: "Không gian học viên",
+    subtitle: "Góc học tập",
     title: "TutorConnect",
   },
 };
 
-const NAV_BY_ROLE: Record<DashboardRole, NavItem[]> = {
-  admin: [
-    { key: "dashboard", href: "/admin/dashboard", icon: "dashboard", label: "Tổng quan" },
-    { key: "tutors", href: "/admin/tutors", icon: "school", label: "Gia sư" },
-    { key: "students", href: "/admin/students", icon: "groups", label: "Học viên" },
-    { key: "bookings", href: "/admin/bookings", icon: "event_available", label: "Booking" },
-    { key: "payments", href: "/admin/payments", icon: "payments", label: "Thanh toán" },
-    { key: "settings", href: "/admin/settings", icon: "settings", label: "Cài đặt" },
-  ],
-  tutor: [
-    { key: "dashboard", href: "/tutor/dashboard", icon: "dashboard", label: "Tổng quan" },
-    { key: "bookings", href: "/tutor/schedule", icon: "event_available", label: "Lịch dạy" },
-    { key: "bookingRequests", href: "/tutor/booking-requests", icon: "fact_check", label: "Quản lý lịch" },
-    { key: "reviews", href: "/tutor/reviews", icon: "star", label: "Đánh giá" },
-    { key: "messages", href: "/messages", icon: "mail", label: "Tin nhắn" },
-    { key: "payments", href: "/payments", icon: "payments", label: "Thanh toán" },
-    { key: "profile", href: "/tutor/profile", icon: "badge", label: "Hồ sơ" },
-    { key: "settings", href: "/tutor/settings", icon: "settings", label: "Cài đặt" },
-  ],
-  student: [
-    { key: "dashboard", href: "/dashboard", icon: "dashboard", label: "Tổng quan" },
-    { key: "bookings", href: "/bookings", icon: "event_available", label: "Lịch học" },
-    { key: "messages", href: "/messages", icon: "mail", label: "Tin nhắn" },
-    { key: "payments", href: "/payments", icon: "payments", label: "Thanh toán" },
-    { key: "tutors", href: "/tutors", icon: "school", label: "Tìm gia sư" },
-    { key: "settings", href: "/settings", icon: "settings", label: "Cài đặt" },
-  ],
-};
+// Account pages a member can use before having any lesson.
+const MARKETPLACE_SECTIONS: DashboardSection[] = ["settings", "messages", "notifications", "family", "programs"];
+const MOBILE_PRIMARY = 4;
 
 export function RoleDashboardShell({
   active,
   children,
   role,
-  searchPlaceholder,
 }: {
   active: DashboardSection;
   children: ReactNode;
   role: DashboardRole;
-  searchPlaceholder?: string;
 }) {
   const router = useRouter();
   const [user, setUser] = useState<PublicUser | null>(null);
@@ -106,6 +57,9 @@ export function RoleDashboardShell({
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationsError, setNotificationsError] = useState("");
   const [authorizedRole, setAuthorizedRole] = useState<DashboardRole | null>(null);
+  const [learning, setLearning] = useState<LearningMe | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const selectedLearner = useSelectedLearner();
   const labels = ROLE_LABELS[role];
   const authChecked = authorizedRole === role;
 
@@ -117,10 +71,19 @@ export function RoleDashboardShell({
     }
 
     getCurrentUser(token)
-      .then(({ user: currentUser }) => {
+      .then(async ({ user: currentUser }) => {
         if (!canAccessRole(currentUser.role, role)) {
           router.replace(defaultDashboardForRole(currentUser.role));
           return undefined;
+        }
+
+        if (role === "student") {
+          const summary = await getLearningMe(token).catch(() => null);
+          if (summary && !summary.workspaceUnlocked && !MARKETPLACE_SECTIONS.includes(active)) {
+            router.replace("/");
+            return undefined;
+          }
+          setLearning(summary);
         }
 
         setUser(currentUser);
@@ -143,7 +106,7 @@ export function RoleDashboardShell({
         setAuthorizedRole(null);
         router.replace("/auth/login");
       });
-  }, [role, router]);
+  }, [active, role, router]);
 
   useEffect(() => {
     function handleAccountUpdated(event: Event) {
@@ -163,8 +126,13 @@ export function RoleDashboardShell({
   }, [labels.defaultName, profile?.fullName, role, user?.fullName]);
 
   const roleText = role === "admin" ? (user?.role === "SUPER_ADMIN" ? "Quản trị cấp cao" : "Quản trị hệ thống") : labels.subtitle;
-  const navItems = NAV_BY_ROLE[role];
-  const mobileNavItems = role === "admin" ? navItems.filter((item) => item.key !== "students") : navItems;
+  // The menu follows the learner being viewed.
+  const viewed = learning?.learners.find((item) => item.id === selectedLearner) ?? learning?.learners[0];
+  const capabilities = viewed?.capabilities;
+  // Someone only following cannot book a lesson in that learner's place.
+  const action = viewed && !viewed.capabilities.includes("lessons:manage") ? undefined : labels.action;
+  const navItems = visibleNav(role, capabilities);
+  const isActive = (item: NavItem) => active === item.key || (active === "approvals" && item.key === "tutors");
 
   function handleLogout() {
     clearTokens();
@@ -243,6 +211,15 @@ export function RoleDashboardShell({
     );
   }
 
+  // A member without lessons manages the account inside the marketplace.
+  if (role === "student" && learning && !learning.workspaceUnlocked) {
+    return (
+      <PublicShell>
+        <div className={active === "messages" ? "w-full" : "mx-auto w-full max-w-[1080px] px-4 py-6 sm:px-6 lg:py-8"}>{children}</div>
+      </PublicShell>
+    );
+  }
+
   return (
     <div className="flex min-h-screen bg-[var(--surface)] text-[var(--on-surface)]">
       <aside className="sticky left-0 top-0 hidden h-screen w-[240px] shrink-0 flex-col border-r border-[var(--outline-variant)] bg-[var(--surface-container-lowest)] px-4 py-5 lg:flex">
@@ -263,25 +240,20 @@ export function RoleDashboardShell({
           </Badge>
         </div>
 
-        <nav aria-label={`Điều hướng ${labels.subtitle}`} className="flex flex-1 flex-col gap-1">
+        <nav aria-label={`Điều hướng ${labels.subtitle}`} className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
           {navItems.map((item) => (
-            <NavLink active={active === item.key || (active === "approvals" && item.key === "tutors")} item={item} key={item.key} />
+            <NavLink active={isActive(item)} item={item} key={item.key} />
           ))}
         </nav>
 
         <div className="mt-5 border-t border-[var(--outline-variant)] pt-4">
-          {labels.action ? (
+          {action ? (
             <Link
-              className={[
-                "mb-3 flex min-h-10 items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors duration-[var(--duration-base)] ease-[var(--ease-out)]",
-                labels.action.variant === "payment"
-                  ? "bg-[var(--primary)] text-[var(--on-primary)] hover:bg-[var(--primary-container)]"
-                  : "bg-[var(--primary)] text-[var(--on-primary)] hover:bg-[var(--primary-container)]",
-              ].join(" ")}
-              href={labels.action.href}
+              className="mb-3 flex min-h-10 items-center justify-center gap-2 rounded-full bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--on-primary)] transition-colors duration-[var(--duration-base)] ease-[var(--ease-out)] hover:bg-[var(--primary-container)]"
+              href={action.href}
             >
-              <Icon className="text-[18px]" name={labels.action.icon} />
-              {labels.action.label}
+              <Icon className="text-[18px]" name={action.icon} />
+              {action.label}
             </Link>
           ) : null}
           <Button className="mt-1 w-full justify-start px-3" leftIcon={<Icon className="text-[18px]" name="logout" />} onClick={handleLogout} variant="ghost">
@@ -295,15 +267,6 @@ export function RoleDashboardShell({
           <div className="flex min-h-16 items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
             <div className="min-w-0 flex-1">
               <BrandLogo className="text-[var(--primary)] lg:hidden" href="/" label={labels.title} subtitle={labels.subtitle} />
-              <div className="relative hidden max-w-md lg:block">
-                <Icon className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[18px] text-[var(--outline)]" name="search" />
-                <input
-                  aria-label="Tìm kiếm trong không gian làm việc"
-                  className="min-h-10 w-full rounded-full border border-[var(--outline-variant)] bg-[var(--surface-container-lowest)] py-1.5 pl-10 pr-4 text-sm text-[var(--on-surface)] outline-none transition placeholder:text-[var(--outline)] focus:border-[var(--primary)] focus:shadow-[var(--focus-ring)]"
-                  placeholder={searchPlaceholder || labels.search}
-                  type="search"
-                />
-              </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-2 sm:gap-3">
@@ -409,30 +372,52 @@ export function RoleDashboardShell({
         <div className={active === "messages" ? "w-full flex-1" : "w-full flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8"}>{children}</div>
       </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-[var(--z-sticky)] border-t border-[var(--outline-variant)] bg-[var(--surface-container-lowest)]/95 px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 backdrop-blur-xs lg:hidden">
-        <div className={["mx-auto grid gap-1", mobileNavItems.length > 5 ? "max-w-xl grid-cols-6" : "max-w-lg grid-cols-5"].join(" ")}>
-          {mobileNavItems.slice(0, 6).map((item) => {
-            const isActive = active === item.key || (active === "approvals" && item.key === "tutors");
-
-            return (
-              <Link
-                aria-current={isActive ? "page" : undefined}
-                className={[
-                  "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-[10px] font-medium leading-tight transition-colors",
-                  isActive ? "bg-[var(--surface-container)] text-[var(--primary)]" : "text-[var(--on-surface-variant)] hover:bg-[var(--surface)] hover:text-[var(--primary)]",
-                ].join(" ")}
-                href={item.href}
-                key={item.key}
-              >
-                <Icon className="text-[20px]" fill={isActive} name={item.icon} />
-                <span className="w-full truncate text-center">{item.label}</span>
+      <nav aria-label="Điều hướng di động" className="fixed inset-x-0 bottom-0 z-[var(--z-sticky)] border-t border-[var(--outline-variant)] bg-[var(--surface-container-lowest)]/95 px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 backdrop-blur-xs lg:hidden">
+        {moreOpen ? (
+          <div className="mx-auto mb-2 grid max-w-lg grid-cols-2 gap-1 border-b border-[var(--outline-variant)] pb-2" id="workspace-more">
+            {navItems.slice(MOBILE_PRIMARY).map((item) => (
+              <NavLink active={isActive(item)} item={item} key={item.key} />
+            ))}
+            {action ? (
+              <Link className="flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-[var(--primary)]" href={action.href}>
+                <Icon className="text-[18px]" name={action.icon} />
+                {action.label}
               </Link>
-            );
-          })}
+            ) : null}
+            <button className="flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-[var(--on-surface-variant)]" onClick={handleLogout} type="button">
+              <Icon className="text-[18px]" name="logout" />
+              Đăng xuất
+            </button>
+          </div>
+        ) : null}
+        <div className="mx-auto grid max-w-lg grid-cols-5 gap-1">
+          {navItems.slice(0, MOBILE_PRIMARY).map((item) => (
+            <Link aria-current={isActive(item) ? "page" : undefined} className={mobileItemClass(isActive(item))} href={item.href} key={item.key}>
+              <Icon className="text-[20px]" fill={isActive(item)} name={item.icon} />
+              <span className="w-full truncate text-center">{item.label}</span>
+            </Link>
+          ))}
+          <button
+            aria-controls="workspace-more"
+            aria-expanded={moreOpen}
+            className={mobileItemClass(navItems.slice(MOBILE_PRIMARY).some(isActive))}
+            onClick={() => setMoreOpen((value) => !value)}
+            type="button"
+          >
+            <Icon className="text-[20px]" name={moreOpen ? "close" : "menu"} />
+            <span>Thêm</span>
+          </button>
         </div>
       </nav>
     </div>
   );
+}
+
+function mobileItemClass(active: boolean) {
+  return [
+    "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-[10px] font-medium leading-tight transition-colors",
+    active ? "bg-[var(--surface-container)] text-[var(--primary)]" : "text-[var(--on-surface-variant)] hover:bg-[var(--surface)] hover:text-[var(--primary)]",
+  ].join(" ");
 }
 
 function canAccessRole(userRole: PublicUser["role"], dashboardRole: DashboardRole) {

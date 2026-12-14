@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useAdminList } from "@/components/admin/use-admin-list";
 import { AdminLayout } from "@/components/admin/admin-layout";
 import {
   AdminAlert,
@@ -11,6 +13,7 @@ import {
   AdminMetricGrid,
   AdminPage,
   AdminPageHeader,
+  AdminPager,
   AdminSearchField,
   AdminSelectField,
   AdminTableLoading,
@@ -20,9 +23,8 @@ import {
   PaymentStatusBadge,
 } from "@/components/admin/admin-ui";
 import { Avatar, DataTable, DataTableBody, DataTableHead } from "@/components/ui";
-import { AdminBooking, AdminBookingStatus, getAdminBookings } from "@/lib/admin-api";
+import { AdminBooking, AdminBookingStatus, AdminSummary, getAdminBookings, getAdminSummary } from "@/lib/admin-api";
 import { getAccessToken } from "@/lib/auth-storage";
-import { createSearchMatcher } from "@/lib/search-text";
 
 type StatusFilter = "ALL" | AdminBookingStatus;
 
@@ -49,36 +51,19 @@ function modeLabel(mode: AdminBooking["teachingMode"]) {
 }
 
 export default function AdminBookingsPage() {
-  const [bookings, setBookings] = useState<AdminBooking[]>([]);
+  const router = useRouter();
   const [status, setStatus] = useState<StatusFilter>("ALL");
   const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [summary, setSummary] = useState<AdminSummary | null>(null);
+  const list = useAdminList<AdminBooking>(getAdminBookings, { q: query.trim(), status });
 
   useEffect(() => {
+    const highlighted = new URLSearchParams(window.location.search).get("bookingId");
+    if (highlighted) router.replace(`/admin/bookings/${highlighted}`);
     const token = getAccessToken();
-    if (!token) return;
-    const highlightedBookingId = new URLSearchParams(window.location.search).get("bookingId");
-    if (highlightedBookingId) queueMicrotask(() => setQuery(highlightedBookingId));
-    getAdminBookings(token)
-      .then(setBookings)
-      .catch((requestError) => setError(requestError instanceof Error ? requestError.message : "Không thể tải booking."))
-      .finally(() => setLoading(false));
-  }, []);
+    if (token) getAdminSummary(token).then(setSummary).catch(() => setSummary(null));
+  }, [router]);
 
-  const filtered = useMemo(() => {
-    const matchesQuery = createSearchMatcher(query);
-    return bookings.filter((booking) => {
-      const matchesStatus = status === "ALL" || booking.status === status;
-      const haystack = `${booking.id} ${booking.student.fullName} ${booking.student.email} ${booking.tutor.fullName} ${subject(booking)}`;
-      return matchesStatus && matchesQuery(haystack);
-    });
-  }, [bookings, query, status]);
-
-  const paidRevenue = bookings.reduce((sum, booking) => sum + (booking.payment?.status === "PAID" ? Number(booking.payment.amount) : 0), 0);
-  const cancelled = bookings.filter((booking) => booking.status === "CANCELLED").length;
-  const today = new Date().toDateString();
-  const todayCount = bookings.filter((booking) => new Date(booking.startsAt).toDateString() === today).length;
   const hasFilters = Boolean(query.trim()) || status !== "ALL";
 
   function clearFilters() {
@@ -87,23 +72,23 @@ export default function AdminBookingsPage() {
   }
 
   return (
-    <AdminLayout active="bookings" searchPlaceholder="Tìm booking, học viên hoặc gia sư...">
+    <AdminLayout active="bookings">
       <AdminPage>
         <AdminPageHeader
           description="Theo dõi lịch học, trạng thái xác nhận, thanh toán và các booking bị hủy để phát hiện rủi ro vận hành."
           title="Quản lý booking"
         />
 
-        {error ? <AdminAlert>{error}</AdminAlert> : null}
+        {list.error ? <AdminAlert>{list.error}</AdminAlert> : null}
 
         <AdminMetricGrid>
-          <AdminMetric icon="event_available" label="Booking hôm nay" note="Theo giờ học" tone="info" value={todayCount} />
-          <AdminMetric icon="cancel" label="Đã hủy" note="Cần theo dõi lý do" tone="danger" value={cancelled} />
-          <AdminMetric icon="payments" label="Tiền học đã thu" note="Payment paid" tone="warning" value={money(String(paidRevenue))} />
+          <AdminMetric icon="pending_actions" label="Chờ xác nhận" note="Toàn hệ thống" tone="info" value={summary?.bookings.pending ?? "-"} />
+          <AdminMetric icon="cancel" label="Đã hủy" note="Cần theo dõi lý do" tone="danger" value={summary?.bookings.cancelled ?? "-"} />
+          <AdminMetric icon="payments" label="Tiền học đã thu" note="Giao dịch đã trả" tone="warning" value={summary ? money(summary.payments.grossPaid) : "-"} />
         </AdminMetricGrid>
 
-        <AdminToolbar resultLabel={`${filtered.length}/${bookings.length} booking đang hiển thị`}>
-          <AdminSearchField onChange={setQuery} placeholder="Mã booking, học viên, gia sư, môn học..." value={query} />
+        <AdminToolbar resultLabel={`${list.total} booking phù hợp`}>
+          <AdminSearchField onChange={setQuery} placeholder="Mã booking đầy đủ, học viên, gia sư..." value={query} />
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <AdminSelectField<StatusFilter>
               label="Trạng thái"
@@ -134,10 +119,10 @@ export default function AdminBookingsPage() {
             </tr>
           </DataTableHead>
           <DataTableBody>
-            {loading ? (
+            {list.loading ? (
               <AdminTableLoading colSpan={7} />
-            ) : filtered.length ? (
-              filtered.map((booking) => (
+            ) : list.items.length ? (
+              list.items.map((booking) => (
                 <tr className="transition hover:bg-[var(--surface-container-low)]" key={booking.id}>
                   <td className="px-5 py-4">
                     <p className="font-black text-[var(--primary)]">#{booking.id.slice(0, 8).toUpperCase()}</p>
@@ -183,6 +168,7 @@ export default function AdminBookingsPage() {
             )}
           </DataTableBody>
         </DataTable>
+        <AdminPager loading={list.loading} onPage={list.setPage} page={list.page} pageCount={list.pageCount} total={list.total} />
       </AdminPage>
     </AdminLayout>
   );
