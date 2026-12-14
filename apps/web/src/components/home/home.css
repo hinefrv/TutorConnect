@@ -69,6 +69,11 @@
 }
 .hero-zoom { animation: hero-zoom 8s ease-out both; }
 .hero-art { object-fit: cover; object-position: 70% 40%; }
+@media (min-width: 640px) and (max-width: 1023px) {
+  /* Below the header, above the buttons; opaque so the previous slide stays hidden. */
+  .hero-layer:has(.hero-art) { background: var(--home-deep); }
+  .hero-art { top: 6rem !important; height: 44% !important; mask-image: linear-gradient(transparent, #000 12%, #000 75%, transparent); }
+}
 /* The one portrait illustration only fills the right side and fades into the background. */
 .hero-portrait { position: absolute; inset: 0 0 0 auto; width: 66%; }
 .hero-portrait img { object-fit: cover; object-position: 50% 42%; }

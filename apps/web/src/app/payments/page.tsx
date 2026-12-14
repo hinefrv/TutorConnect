@@ -21,7 +21,7 @@ import {
   type StatusTone,
 } from "@/components/ui";
 import { getCurrentUser, type PublicUser } from "@/lib/api";
-import { clearTokens, getAccessToken } from "@/lib/auth-storage";
+import { getAccessToken } from "@/lib/auth-storage";
 import { getMyPayments, mockConfirmPayment, type Payment, type PaymentStatus, type PayoutStatus } from "@/lib/payment-api";
 import { createSearchMatcher } from "@/lib/search-text";
 import { useHasMounted } from "@/lib/use-has-mounted";
@@ -120,7 +120,6 @@ function OwnPaymentsPage() {
         }
       })
       .catch((requestError) => {
-        clearTokens();
         setError(requestError instanceof Error ? requestError.message : "Không thể tải lịch sử thanh toán.");
       })
       .finally(() => setIsLoading(false));

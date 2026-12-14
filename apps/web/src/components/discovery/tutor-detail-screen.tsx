@@ -586,7 +586,10 @@ export function TutorDetailScreen({ id }: { id: string }) {
                   bookingMessage={bookingMessage}
                   createdBookingId={createdBookingId}
                   isBooking={isBooking}
-                  onOpenConfirm={() => setShowBookingConfirm(true)}
+                  onOpenConfirm={() => {
+                    setBookingMessage("");
+                    setShowBookingConfirm(true);
+                  }}
                   selectedSlotIds={selectedSlotIds}
                   selectedSlots={selectedSlots}
                   selectedTeachingMode={selectedTeachingMode}
@@ -600,7 +603,10 @@ export function TutorDetailScreen({ id }: { id: string }) {
 
             <MobileBookingBar
               isBooking={isBooking}
-              onOpenConfirm={() => setShowBookingConfirm(true)}
+              onOpenConfirm={() => {
+                    setBookingMessage("");
+                    setShowBookingConfirm(true);
+                  }}
               selectedCount={selectedSlotIds.length}
               tutor={tutor}
             />
@@ -614,6 +620,7 @@ export function TutorDetailScreen({ id }: { id: string }) {
           subjectId={selectedSubjectId}
           busy={isBooking}
           mode={selectedTeachingMode}
+          error={bookingMessage}
           onCancel={() => setShowBookingConfirm(false)}
           onConfirm={handleCreateBooking}
           slots={selectedSlots}
@@ -915,6 +922,7 @@ function MobileBookingBar({
 }
 
 function BookingConfirmModal({
+  error,
   busy,
   mode,
   onCancel,
@@ -925,6 +933,7 @@ function BookingConfirmModal({
   subjectId,
   tutor,
 }: {
+  error: string;
   onSubjectChange: (value: string) => void;
   subjectId: string;
   busy: boolean;
@@ -1002,6 +1011,11 @@ function BookingConfirmModal({
           Gia sư cần xác nhận trước khi bạn thanh toán. Học phí được giữ an toàn cho đến khi buổi học hoàn thành.
         </p>
       </div>
+      {error ? (
+        <p className="bg-[var(--error-container)] px-4 py-3 text-sm font-medium text-[var(--error)]" role="alert">
+          {error}
+        </p>
+      ) : null}
       <footer className="grid grid-cols-2 gap-3 border-t border-[var(--outline-variant)] bg-[var(--surface)] p-4">
         <Button className="rounded-full" disabled={busy} onClick={onCancel} variant="outline">
           Hủy

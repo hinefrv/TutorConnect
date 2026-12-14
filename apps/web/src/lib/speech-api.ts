@@ -1,4 +1,4 @@
-import { applyAuthHeaders, getAccessToken } from "./auth-storage";
+import { apiFetch, applyAuthHeaders, getAccessToken } from "./auth-storage";
 import { API_URL } from "@/lib/config";
 
 /** Turns a recording into text. It only transcribes; nothing is sent to the assistant. */
@@ -10,7 +10,7 @@ export async function transcribeAudio(audio: Blob, signal: AbortSignal) {
 
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/speech/transcriptions`, {
+    response = await apiFetch(`${API_URL}/speech/transcriptions`, {
       method: "POST",
       headers,
       credentials: "include",

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { BrandLogo } from "@/components/brand-logo";
-import { PublicShell } from "@/components/discovery/public-shell";
 import { Avatar, Badge, Button, Icon } from "@/components/ui";
 import { getCurrentUser, type PublicUser } from "@/lib/api";
 import { clearTokens, getAccessToken } from "@/lib/auth-storage";
@@ -35,8 +34,6 @@ const ROLE_LABELS: Record<
   },
 };
 
-// Account pages a member can use before having any lesson.
-const MARKETPLACE_SECTIONS: DashboardSection[] = ["settings", "messages", "notifications", "family", "programs"];
 const MOBILE_PRIMARY = 4;
 
 export function RoleDashboardShell({
@@ -59,6 +56,7 @@ export function RoleDashboardShell({
   const [authorizedRole, setAuthorizedRole] = useState<DashboardRole | null>(null);
   const [learning, setLearning] = useState<LearningMe | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const selectedLearner = useSelectedLearner();
   const labels = ROLE_LABELS[role];
   const authChecked = authorizedRole === role;
@@ -79,10 +77,6 @@ export function RoleDashboardShell({
 
         if (role === "student") {
           const summary = await getLearningMe(token).catch(() => null);
-          if (summary && !summary.workspaceUnlocked && !MARKETPLACE_SECTIONS.includes(active)) {
-            router.replace("/");
-            return undefined;
-          }
           setLearning(summary);
         }
 
@@ -100,13 +94,17 @@ export function RoleDashboardShell({
         return undefined;
       })
       .catch(() => {
-        clearTokens();
+        if (getAccessToken()) {
+          // The session is still good; the API is just unreachable.
+          setLoadFailed(true);
+          return;
+        }
         setUser(null);
         setProfile(null);
         setAuthorizedRole(null);
         router.replace("/auth/login");
       });
-  }, [active, role, router]);
+  }, [role, router]);
 
   useEffect(() => {
     function handleAccountUpdated(event: Event) {
@@ -134,8 +132,8 @@ export function RoleDashboardShell({
   const navItems = visibleNav(role, capabilities);
   const isActive = (item: NavItem) => active === item.key || (active === "approvals" && item.key === "tutors");
 
-  function handleLogout() {
-    clearTokens();
+  async function handleLogout() {
+    await clearTokens();
     router.replace("/auth/login");
   }
 
@@ -206,17 +204,17 @@ export function RoleDashboardShell({
   if (!authChecked) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[var(--surface)] px-4 text-sm font-semibold text-[var(--on-surface-variant)]">
-        Đang mở không gian làm việc...
+        {loadFailed ? (
+          <span role="alert">
+            Không kết nối được máy chủ.{" "}
+            <button className="underline underline-offset-4" onClick={() => window.location.reload()} type="button">
+              Thử lại
+            </button>
+          </span>
+        ) : (
+          "Đang mở không gian làm việc..."
+        )}
       </main>
-    );
-  }
-
-  // A member without lessons manages the account inside the marketplace.
-  if (role === "student" && learning && !learning.workspaceUnlocked) {
-    return (
-      <PublicShell>
-        <div className={active === "messages" ? "w-full" : "mx-auto w-full max-w-[1080px] px-4 py-6 sm:px-6 lg:py-8"}>{children}</div>
-      </PublicShell>
     );
   }
 
@@ -369,7 +367,7 @@ export function RoleDashboardShell({
             </div>
           </div>
         </header>
-        <div className={active === "messages" ? "w-full flex-1" : "w-full flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8"}>{children}</div>
+        <div className={active === "messages" ? "w-full flex-1" : "w-full flex-1 px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pt-8"}>{children}</div>
       </main>
 
       <nav aria-label="Điều hướng di động" className="fixed inset-x-0 bottom-0 z-[var(--z-sticky)] border-t border-[var(--outline-variant)] bg-[var(--surface-container-lowest)]/95 px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 backdrop-blur-xs lg:hidden">

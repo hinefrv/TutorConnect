@@ -18,7 +18,7 @@ import { register } from "@/lib/api";
 import { authMessage, EMAIL_PATTERN, isStrongPassword } from "@/lib/auth-messages";
 
 const roleOptions = [
-  { value: "STUDENT", icon: "school", label: "Học viên / phụ huynh", description: "Tìm gia sư, đặt lịch và theo dõi việc học." },
+  { value: "STUDENT", icon: "school", label: "Học viên", description: "Tìm gia sư, đặt lịch và theo dõi việc học." },
   { value: "TUTOR", icon: "workspace_premium", label: "Gia sư", description: "Tạo hồ sơ, nhận lớp và quản lý lịch dạy." },
 ] as const;
 

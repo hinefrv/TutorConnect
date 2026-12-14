@@ -90,9 +90,9 @@ export function PublicShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen flex-col bg-[var(--surface)] text-[var(--on-surface)]">
       <header className="sticky top-0 z-[var(--z-sticky)] border-b border-[var(--outline-variant)] bg-[var(--surface)]/95 backdrop-blur-xs">
         <div className="mx-auto flex min-h-[72px] w-full max-w-[1280px] items-center justify-between gap-6 px-5 sm:px-8 lg:px-20">
-          <BrandLogo />
+          <BrandLogo className="sm:shrink-0" />
 
-          <nav aria-label="Điều hướng công khai" className="hidden items-center gap-8 md:flex">
+          <nav aria-label="Điều hướng công khai" className="hidden items-center gap-8 lg:flex">
             <Link
               aria-current={isTutorsRoute ? "page" : undefined}
               className={[
@@ -139,7 +139,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
               </>
             ) : null}
             {isTutorsRoute ? null : (
-              <Link className="hidden items-center justify-center whitespace-nowrap rounded-full bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--on-primary)] min-[420px]:inline-flex md:!hidden" href="/tutors">
+              <Link className="hidden items-center justify-center whitespace-nowrap rounded-full bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--on-primary)] min-[420px]:inline-flex lg:!hidden" href="/tutors">
                 Tìm gia sư
               </Link>
             )}

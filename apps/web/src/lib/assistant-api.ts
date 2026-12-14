@@ -1,4 +1,4 @@
-import { applyAuthHeaders, getAccessToken } from "./auth-storage";
+import { apiFetch, applyAuthHeaders, getAccessToken } from "./auth-storage";
 import type { PublicTutorCard } from "./discovery-api";
 import { API_URL } from "@/lib/config";
 
@@ -32,7 +32,7 @@ export type AssistantEvent =
 export async function getAssistantSuggestions() {
   const headers = new Headers();
   await applyAuthHeaders(headers, getAccessToken(), "GET");
-  const response = await fetch(`${API_URL}/assistant/suggestions`, { headers, credentials: "include" });
+  const response = await apiFetch(`${API_URL}/assistant/suggestions`, { headers, credentials: "include" });
   if (!response.ok) return [];
   return ((await response.json()) as { items: string[] }).items;
 }
@@ -46,7 +46,7 @@ export async function streamAssistantReply(
   const headers = new Headers({ "Content-Type": "application/json" });
   await applyAuthHeaders(headers, getAccessToken(), "POST");
 
-  const response = await fetch(`${API_URL}/assistant/chat`, {
+  const response = await apiFetch(`${API_URL}/assistant/chat`, {
     method: "POST",
     headers,
     credentials: "include",

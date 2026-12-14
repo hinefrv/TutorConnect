@@ -8,7 +8,7 @@ export default function TutorLibraryPage() {
   return (
     <RoleDashboardShell active="library" role="tutor">
       <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-6">
-        <PageHeader description="Bản ghi, nhật ký, giáo án, tài liệu và kết quả của các buổi bạn dạy." title="Thư viện giảng dạy" />
+        <PageHeader description="Bản ghi, nhật ký, giáo án, tài liệu và kết quả của các buổi bạn dạy." title="Nhật ký giảng dạy" />
         <LibraryView />
       </div>
     </RoleDashboardShell>

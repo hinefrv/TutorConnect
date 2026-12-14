@@ -6,6 +6,7 @@ import { AdminLayout } from "@/components/admin/admin-layout";
 import { AdminAlert, AdminMetric, AdminMetricGrid, AdminPage, AdminPageHeader, AdminUserCell, PaymentStatusBadge } from "@/components/admin/admin-ui";
 import { Avatar, Button, Card, CardDescription, CardHeader, CardTitle, FeedbackState, Icon, Skeleton, StatusBadge } from "@/components/ui";
 import { AdminPayment, AdminSummary, getAdminPayments, getAdminSummary } from "@/lib/admin-api";
+import { getCurrentUser } from "@/lib/api";
 import { getAccessToken } from "@/lib/auth-storage";
 import { STAGE_LABELS, type LifecycleStage } from "@/lib/learning-api";
 import { getAdminTutors, type AdminTutorListItem } from "@/lib/tutor-api";
@@ -25,8 +26,11 @@ export default function AdminDashboardPage() {
     const token = getAccessToken();
     if (!token) return;
 
-    Promise.all([getAdminSummary(token), getAdminTutors(token), getAdminPayments(token, { pageSize: 6 })])
-      .then(([summaryData, tutorItems, paymentItems]) => {
+    // Other roles are redirected by the shell; do not send requests that would be refused.
+    getCurrentUser(token)
+      .then(async ({ user }) => {
+        if (user.role !== "ADMIN" && user.role !== "SUPER_ADMIN") return;
+        const [summaryData, tutorItems, paymentItems] = await Promise.all([getAdminSummary(token), getAdminTutors(token), getAdminPayments(token, { pageSize: 6 })]);
         setSummary(summaryData);
         setTutors(tutorItems);
         setPayments(paymentItems.items);

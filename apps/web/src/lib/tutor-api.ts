@@ -1,4 +1,4 @@
-import { applyAuthHeaders } from "./auth-storage";
+import { apiFetch, applyAuthHeaders } from "./auth-storage";
 import { API_URL } from "@/lib/config";
 
 export type TutorVerificationStatus = "DRAFT" | "PENDING_REVIEW" | "APPROVED" | "REJECTED";
@@ -123,7 +123,7 @@ async function request<T>(path: string, token: string, options: RequestInit = {}
   headers.set("Content-Type", "application/json");
   await applyAuthHeaders(headers, token, options.method || "GET");
 
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await apiFetch(`${API_URL}${path}`, {
     ...options,
     headers,
     credentials: "include",
@@ -187,7 +187,7 @@ async function uploadForm<T>(path: string, token: string, formData: FormData): P
   const headers = new Headers();
   await applyAuthHeaders(headers, token, "POST");
 
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await apiFetch(`${API_URL}${path}`, {
     method: "POST",
     headers,
     body: formData,
@@ -223,7 +223,7 @@ export function getSubjects(token?: string) {
     return request<Subject[]>("/subjects", token);
   }
 
-  return fetch(`${API_URL}/subjects`).then(async (response) => {
+  return apiFetch(`${API_URL}/subjects`).then(async (response) => {
     if (!response.ok) {
       throw new Error("Unable to load subjects.");
     }
@@ -256,7 +256,7 @@ export async function fetchProtectedTutorDocumentBlob(token: string, documentId:
   const headers = new Headers();
   await applyAuthHeaders(headers, token, "GET");
 
-  const response = await fetch(`${API_URL}/tutors/documents/${encodeURIComponent(documentId)}/file`, {
+  const response = await apiFetch(`${API_URL}/tutors/documents/${encodeURIComponent(documentId)}/file`, {
     method: "GET",
     headers,
     credentials: "include",

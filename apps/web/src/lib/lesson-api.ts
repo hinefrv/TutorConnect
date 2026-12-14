@@ -1,4 +1,4 @@
-import { applyAuthHeaders, getAccessToken } from "./auth-storage";
+import { ApiError, apiFetch, applyAuthHeaders, getAccessToken } from "./auth-storage";
 import { API_URL } from "@/lib/config";
 
 export type JobStatus = "QUEUED" | "PROCESSING" | "COMPLETED" | "FAILED" | "CANCELLED";
@@ -62,31 +62,9 @@ export type Transcript = {
   segments: Array<{ startMs: number; endMs: number; text: string; lowConfidence: boolean }>;
 };
 
-export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
-    super(message);
-  }
-}
+export { ApiError };
 
-let refreshing: Promise<boolean> | null = null;
-
-/** Access tokens last 15 minutes; a lesson lasts longer than that. */
-function refreshSession() {
-  refreshing ??= fetch(`${API_URL}/auth/refresh`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: "{}",
-  })
-    .then((response) => response.ok)
-    .catch(() => false)
-    .finally(() => {
-      refreshing = null;
-    });
-  return refreshing;
-}
-
-export async function lessonRequest<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
+export async function lessonRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = init.method ?? "GET";
   const headers = new Headers(init.headers);
   if (typeof init.body === "string") headers.set("Content-Type", "application/json");
@@ -94,12 +72,9 @@ export async function lessonRequest<T>(path: string, init: RequestInit = {}, ret
 
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, { ...init, headers, credentials: "include" });
+    response = await apiFetch(`${API_URL}${path}`, { ...init, headers });
   } catch {
     throw new ApiError("Mất kết nối tới máy chủ.", 0);
-  }
-  if (response.status === 401 && !retried && (await refreshSession())) {
-    return lessonRequest<T>(path, init, true);
   }
   const body = await response.json().catch(() => null);
   if (!response.ok) {

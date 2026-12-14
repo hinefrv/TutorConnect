@@ -2,7 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { getCurrentUser, PublicUser } from "./api";
-import { clearTokens, getAccessToken, subscribeToAuthChanges } from "./auth-storage";
+import { getAccessToken, subscribeToAuthChanges } from "./auth-storage";
 
 type AuthSnapshot = {
   token: string | null;
@@ -64,10 +64,10 @@ export async function refreshAuthUser() {
     setSnapshot({ token, user: result.user, isLoading: false, error: null });
     return result.user;
   } catch (error) {
-    clearTokens();
+    // A gateway error or a dropped connection is not a sign-out: apiFetch ends
+    // the session itself when the server rejects it.
     setSnapshot({
-      token: null,
-      user: null,
+      ...(getAccessToken() ? {} : { token: null, user: null }),
       isLoading: false,
       error: error instanceof Error ? error.message : "Không thể tải phiên đăng nhập.",
     });

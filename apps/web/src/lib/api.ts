@@ -1,4 +1,4 @@
-import { applyAuthHeaders } from "./auth-storage";
+import { ApiError, apiFetch, applyAuthHeaders } from "./auth-storage";
 import { API_URL } from "@/lib/config";
 
 export type PublicUser = {
@@ -36,7 +36,7 @@ async function request<T>(
 
   await applyAuthHeaders(headers, options.token, options.method || "GET");
 
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await apiFetch(`${API_URL}${path}`, {
     ...options,
     headers,
     credentials: "include",
@@ -50,7 +50,7 @@ async function request<T>(
       : typeof body?.message === "string"
         ? body.message
         : "Request failed. Please try again.";
-    throw new Error(message);
+    throw new ApiError(message, response.status);
   }
 
   return body as T;

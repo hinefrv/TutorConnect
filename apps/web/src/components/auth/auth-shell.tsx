@@ -24,12 +24,11 @@ const scenes: Record<"login" | "student" | "tutor" | "verify" | "recovery", Scen
     points: [
       ["event_available", "Lịch học, tin nhắn và thanh toán ở cùng một nơi"],
       ["menu_book", "Xem lại nhật ký buổi học gia sư đã công bố"],
-      ["family_restroom", "Phụ huynh theo dõi theo đúng quyền được cấp"],
     ],
   },
   student: {
     image: "/home/subjects.svg",
-    tag: "Học viên và phụ huynh",
+    tag: "Học viên",
     title: "Tìm đúng gia sư, học đúng nhịp độ của bạn",
     points: [
       ["verified", "Hồ sơ gia sư được xét duyệt trước khi hiển thị"],

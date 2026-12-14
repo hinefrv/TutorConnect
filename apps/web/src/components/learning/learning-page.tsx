@@ -8,6 +8,8 @@ import { getLearningOverview, type LearnerCapability, type LearningOverview } fr
 import { selectLearner, useSelectedLearner } from "@/lib/selected-learner";
 import type { DashboardSection } from "@/lib/workspace-nav";
 
+const OWN_CAPABILITIES: LearnerCapability[] = ["lessons:view", "lessons:manage", "records:view", "payments:view", "payments:manage"];
+
 /** Renders its content only when the viewed learner grants the capability. */
 export function Can({ children, overview, permission }: { children: ReactNode; overview: LearningOverview; permission: LearnerCapability }) {
   return overview.capabilities.includes(permission) ? <>{children}</> : null;
@@ -42,7 +44,8 @@ export function LearningPage({
     getLearningOverview(token, learnerId)
       .then((result) => {
         if (!current) return;
-        setOverview(result);
+        // With no lesson yet there is no learner record: the account is its own learner.
+        setOverview(result.learner ? result : { ...result, capabilities: [...OWN_CAPABILITIES] });
         setError("");
       })
       .catch((requestError) => {

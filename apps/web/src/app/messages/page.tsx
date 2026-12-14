@@ -7,7 +7,7 @@ import { io, Socket } from "socket.io-client";
 import { RoleDashboardShell } from "@/components/layouts/role-dashboard-shell";
 import { Avatar, Button, Card, CardDescription, CardHeader, CardTitle, Dialog, FeedbackState, Icon, Skeleton, StatusBadge } from "@/components/ui";
 import { getCurrentUser, PublicUser } from "@/lib/api";
-import { clearTokens, getAccessToken, isCookieSessionToken } from "@/lib/auth-storage";
+import { getAccessToken, isCookieSessionToken } from "@/lib/auth-storage";
 import { Conversation, deleteMessageForMe, getConversations, getMessages, hideConversation, Message, MessageAttachment, recallMessage, sendMessageWithAttachments } from "@/lib/message-api";
 import { createSearchMatcher } from "@/lib/search-text";
 import { useHasMounted } from "@/lib/use-has-mounted";
@@ -155,7 +155,6 @@ export default function MessagesPage() {
         setMobileThreadOpen(Boolean(requestedConversationId));
       })
       .catch((requestError) => {
-        clearTokens();
         setError(requestError instanceof Error ? requestError.message : "Không thể tải hội thoại.");
       })
       .finally(() => setIsLoadingConversations(false));
@@ -167,8 +166,7 @@ export default function MessagesPage() {
       setConversations(items);
     } catch (requestError) {
       const message = requestError instanceof Error ? requestError.message : "Không thể đồng bộ hội thoại.";
-      if (message === "Unauthorized") {
-        clearTokens();
+      if (!getAccessToken()) {
         setUser(null);
         router.replace("/auth/login");
         return;

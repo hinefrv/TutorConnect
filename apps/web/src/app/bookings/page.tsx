@@ -7,7 +7,7 @@ import { RoleDashboardShell } from "@/components/layouts/role-dashboard-shell";
 import { FollowedSchedule, FollowedSwitch } from "@/components/learning/followed-view";
 import { Avatar, Button, Card, CardDescription, CardHeader, CardTitle, ConfirmDialog, FeedbackState, Icon, PageHeader, Skeleton, StatusBadge, type StatusTone } from "@/components/ui";
 import { getCurrentUser, type PublicUser } from "@/lib/api";
-import { clearTokens, getAccessToken } from "@/lib/auth-storage";
+import { getAccessToken } from "@/lib/auth-storage";
 import { Booking, BookingStatus, cancelBooking, getMyBookings } from "@/lib/booking-api";
 import { ensureConversation } from "@/lib/message-api";
 import { createPayment, getMyPayments, mockConfirmPayment, Payment } from "@/lib/payment-api";
@@ -121,7 +121,6 @@ function OwnBookingsPage() {
         });
       })
       .catch((requestError) => {
-        clearTokens();
         setError(requestError instanceof Error ? requestError.message : "Không thể tải lịch học.");
       })
       .finally(() => setIsLoading(false));

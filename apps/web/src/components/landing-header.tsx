@@ -39,10 +39,10 @@ export function LandingHeader() {
     >
       <div className={`home-container flex items-center justify-between gap-4 transition-[min-height] duration-300 ${scrolled ? "min-h-16" : "min-h-[80px]"}`}>
         <span className={solid ? "" : "[&_*]:!text-white"}>
-          <BrandLogo />
+          <BrandLogo className="sm:shrink-0" />
         </span>
 
-        <nav aria-label="Điều hướng trang chủ" className="hidden items-center gap-8 md:flex">
+        <nav aria-label="Điều hướng trang chủ" className="hidden items-center gap-8 lg:flex">
           {links.map((link) => (
             <Link
               className={`relative py-1 text-sm font-medium after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:origin-left after:scale-x-0 after:rounded-full after:bg-[var(--home-gold)] after:transition-transform hover:after:scale-x-100 ${
@@ -81,7 +81,7 @@ export function LandingHeader() {
             aria-controls="home-menu"
             aria-expanded={menuOpen}
             aria-label={menuOpen ? "Đóng menu" : "Mở menu"}
-            className={`inline-flex md:hidden ${iconButton}`}
+            className={`inline-flex lg:hidden ${iconButton}`}
             onClick={() => setMenuOpen((value) => !value)}
             type="button"
           >
@@ -91,7 +91,7 @@ export function LandingHeader() {
       </div>
 
       {menuOpen ? (
-        <nav aria-label="Menu di động" className="home-container flex flex-col pb-4 md:hidden" id="home-menu">
+        <nav aria-label="Menu di động" className="home-container flex flex-col pb-4 lg:hidden" id="home-menu">
           {[
             ...links,
             ...(session.state === "user" ? [] : [{ label: "Đăng ký", href: "/register" }]),

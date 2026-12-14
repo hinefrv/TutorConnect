@@ -1,5 +1,5 @@
 import { PublicUser } from "./api";
-import { applyAuthHeaders } from "./auth-storage";
+import { apiFetch, applyAuthHeaders } from "./auth-storage";
 import { API_URL } from "@/lib/config";
 
 async function jsonRequest<T>(path: string, token: string, options: RequestInit = {}) {
@@ -7,7 +7,7 @@ async function jsonRequest<T>(path: string, token: string, options: RequestInit 
   headers.set("Content-Type", "application/json");
   await applyAuthHeaders(headers, token, options.method || "GET");
 
-  const response = await fetch(`${API_URL}${path}`, { ...options, headers, credentials: "include" });
+  const response = await apiFetch(`${API_URL}${path}`, { ...options, headers, credentials: "include" });
   const body = await response.json().catch(() => null);
 
   if (!response.ok) {
@@ -22,7 +22,7 @@ async function formRequest<T>(path: string, token: string, formData: FormData) {
   const headers = new Headers();
   await applyAuthHeaders(headers, token, "POST");
 
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await apiFetch(`${API_URL}${path}`, {
     method: "POST",
     body: formData,
     headers,

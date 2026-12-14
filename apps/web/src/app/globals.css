@@ -271,3 +271,6 @@ table {
 @media (prefers-reduced-motion: reduce) {
   .assistant-panel, .assistant-rise, .assistant-dots i { animation: none; }
 }
+
+/* The floating assistant button would cover the "Thêm" drawer (e.g. Đăng xuất). */
+body:has(#workspace-more) .assistant-rise { display: none; }

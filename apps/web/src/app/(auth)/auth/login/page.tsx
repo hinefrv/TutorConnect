@@ -53,7 +53,7 @@ export default function LoginPage() {
 
   return (
     <>
-      <AuthHeading title="Đăng nhập">Dùng email đã đăng ký để vào tài khoản học viên, phụ huynh, gia sư hoặc quản trị.</AuthHeading>
+      <AuthHeading title="Đăng nhập">Dùng email đã đăng ký để vào tài khoản học viên, gia sư hoặc quản trị.</AuthHeading>
 
       {params.get("verified") ? (
         <div className="mb-4">

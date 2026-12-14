@@ -12,6 +12,13 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // The separate journal pages were merged into the library, now called "Nhật ký".
+  async redirects() {
+    return [
+      { source: "/learning/journal", destination: "/library", permanent: false },
+      { source: "/tutor/journal", destination: "/tutor/library", permanent: false },
+    ];
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

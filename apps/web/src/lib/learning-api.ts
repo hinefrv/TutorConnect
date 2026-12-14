@@ -1,4 +1,4 @@
-import { applyAuthHeaders } from "./auth-storage";
+import { apiFetch, applyAuthHeaders } from "./auth-storage";
 import type { PublicUser } from "./api";
 import type { StatusTone } from "@/components/ui";
 import { API_URL } from "@/lib/config";
@@ -72,7 +72,7 @@ export type TeachingStudent = Enrollment & { learner: { id: string; fullName: st
 async function request<T>(path: string, token: string) {
   const headers = new Headers();
   await applyAuthHeaders(headers, token, "GET");
-  const response = await fetch(`${API_URL}${path}`, { headers, credentials: "include" });
+  const response = await apiFetch(`${API_URL}${path}`, { headers, credentials: "include" });
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     throw new Error(typeof body?.message === "string" ? body.message : "Không thể tải dữ liệu.");

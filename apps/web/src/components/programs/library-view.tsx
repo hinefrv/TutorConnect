@@ -96,7 +96,7 @@ export function LibraryView({ learnerId }: { learnerId?: string }) {
                 </ul>
               </Card>
             ))}
-            {shown.length ? null : <Card className={muted}>Chưa có gì trong thư viện.</Card>}
+            {shown.length ? null : <Card className={muted}>Chưa có gì trong nhật ký.</Card>}
           </>
         );
       }}

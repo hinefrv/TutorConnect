@@ -42,7 +42,6 @@ export function useSession(): Session {
         }
       })
       .catch(() => {
-        clearTokens();
         setSession(GUEST);
       });
   }, []);
@@ -54,8 +53,7 @@ export function workspaceLink(session: Session) {
   const role = session.user?.role;
   if (role === "ADMIN" || role === "SUPER_ADMIN") return { href: "/admin/dashboard", label: "Trang quản trị" };
   if (role === "TUTOR") return { href: "/tutor/dashboard", label: "Không gian giảng dạy" };
-  // A member with no lessons yet has no workspace to go to.
-  return session.learning?.workspaceUnlocked ? { href: "/dashboard", label: "Góc học tập" } : null;
+  return role === "STUDENT" ? { href: "/dashboard", label: "Góc học tập" } : null;
 }
 
 export function AccountMenu({ session, iconButtonClassName }: { session: Session; iconButtonClassName: string }) {
@@ -69,7 +67,6 @@ export function AccountMenu({ session, iconButtonClassName }: { session: Session
     workspace ? { ...workspace, icon: "dashboard" } : { href: "/tutors", label: "Tìm gia sư", icon: "search" },
     { href: "/messages", label: "Tin nhắn", icon: "mail" },
     { href: "/notifications", label: "Thông báo", icon: "notifications" },
-    ...(user.role === "STUDENT" ? [{ href: "/family", label: "Gia đình", icon: "family_restroom" }] : []),
     { href: settingsHref, label: "Quản lý tài khoản", icon: "manage_accounts" },
   ];
 
@@ -108,8 +105,8 @@ export function AccountMenu({ session, iconButtonClassName }: { session: Session
               <li className="border-t border-[var(--outline-variant)]">
                 <button
                   className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-[var(--surface-container)]"
-                  onClick={() => {
-                    clearTokens();
+                  onClick={async () => {
+                    await clearTokens();
                     window.location.assign("/");
                   }}
                   type="button"

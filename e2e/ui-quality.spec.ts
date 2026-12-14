@@ -13,17 +13,17 @@ const WORKSPACES = [
   {
     name: "learning",
     account: { email: "student@test.local", password: PASSWORD },
-    routes: ["/dashboard", "/learning/tutors", "/bookings", "/learning/history", "/programs", "/library", "/study", "/learning/journal", "/learning/reports", "/payments", "/family", "/messages", "/notifications", "/settings"],
+    routes: ["/dashboard", "/learning/tutors", "/bookings", "/learning/history", "/programs", "/library", "/study", "/learning/reports", "/payments", "/messages", "/notifications", "/settings"],
   },
   {
     name: "teaching",
     account: { email: "tutor.math.approved@test.local", password: PASSWORD },
-    routes: ["/tutor/dashboard", "/tutor/students", "/tutor/booking-requests", "/tutor/schedule", "/tutor/programs", "/tutor/questions", "/tutor/library", "/tutor/study", "/tutor/journal", "/tutor/reviews", "/tutor/profile", "/tutor/settings", "/payments"],
+    routes: ["/tutor/dashboard", "/tutor/students", "/tutor/booking-requests", "/tutor/schedule", "/tutor/programs", "/tutor/questions", "/tutor/library", "/tutor/study", "/tutor/reviews", "/tutor/profile", "/tutor/settings", "/payments"],
   },
   {
     name: "admin",
     account: ADMIN,
-    routes: ["/admin/dashboard", "/admin/users", "/admin/tutors", "/admin/enrollments", "/admin/programs", "/admin/bookings", "/admin/payments", "/admin/recordings", "/admin/family", "/admin/ai", "/admin/reviews", "/admin/system", "/admin/audit", "/admin/settings"],
+    routes: ["/admin/dashboard", "/admin/users", "/admin/tutors", "/admin/enrollments", "/admin/programs", "/admin/bookings", "/admin/payments", "/admin/recordings", "/admin/ai", "/admin/reviews", "/admin/system", "/admin/audit", "/admin/settings"],
   },
 ];
 

@@ -27,14 +27,68 @@ export function getRefreshToken() {
   return window.localStorage.getItem(REFRESH_TOKEN_KEY);
 }
 
-export function clearTokens() {
+/** Ends the session here and on the server. Await it before leaving the page. */
+export async function clearTokens() {
+  // Nothing to end: stay silent, so listeners cannot call back into this.
+  if (!getAccessToken()) return;
+
   window.localStorage.removeItem(ACCESS_TOKEN_KEY);
   window.localStorage.removeItem(REFRESH_TOKEN_KEY);
-  void fetch(`${API_URL}/auth/logout`, {
+  // Drop the readable marker at once; only the server can drop the httpOnly cookies.
+  document.cookie = "tbp_session=; Max-Age=0; Path=/; SameSite=Strict";
+  notifyAuthChanged();
+
+  await fetch(`${API_URL}/auth/logout`, {
     method: "POST",
     credentials: "include",
+    keepalive: true,
+    signal: AbortSignal.timeout(5000),
   }).catch(() => undefined);
-  notifyAuthChanged();
+}
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+let refreshing: Promise<boolean> | null = null;
+
+/** False when the server rejected the session; throws when it could not be asked. */
+function refreshSession() {
+  refreshing ??= fetch(`${API_URL}/auth/refresh`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  })
+    .then((response) => {
+      if (response.status >= 500 || response.status === 429) throw new ApiError("Máy chủ đang bận. Bạn thử lại sau nhé.", response.status);
+      return response.ok;
+    })
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
+}
+
+/**
+ * fetch for the API. Access tokens last 15 minutes, so a 401 refreshes the
+ * session and repeats the request. Only a session the server rejects is ended.
+ */
+export async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const response = await fetch(url, { ...init, credentials: "include" });
+  // Signing in and out answers for itself; /auth/me is an ordinary request.
+  if (response.status !== 401 || /\/auth\/(?!me$)/.test(url) || !hasCookieSession()) return response;
+
+  const renewed = await refreshSession();
+  const headers = new Headers(init.headers);
+  // Refreshing issues a new CSRF cookie.
+  if (headers.has("X-CSRF-Token")) headers.set("X-CSRF-Token", await ensureCsrfToken());
+  // Repeated even after a refusal: another tab may have just renewed the session.
+  const retried = await fetch(url, { ...init, headers, credentials: "include" });
+  if (retried.status === 401 && !renewed) void clearTokens();
+  return retried;
 }
 
 export function isCookieSessionToken(token: string | null | undefined) {

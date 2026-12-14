@@ -164,7 +164,7 @@ export function RecordScreen({ bookingId }: { bookingId: string }) {
   const summarising = ai?.job?.status === "QUEUED" || ai?.job?.status === "PROCESSING";
 
   return (
-    <RoleDashboardShell active="journal" role={tutor ? "tutor" : "student"}>
+    <RoleDashboardShell active="library" role={tutor ? "tutor" : "student"}>
       <div className="flex min-w-0 flex-col gap-5 pb-24 lg:pb-0">
         <header>
           <Link className="inline-flex items-center gap-1 text-sm font-medium text-[var(--primary)]" href={`/bookings/${bookingId}/session`}>

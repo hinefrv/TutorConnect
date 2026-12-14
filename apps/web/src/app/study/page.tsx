@@ -12,7 +12,7 @@ export default function StudyPage() {
           <StudyHome base="/study" key={overview.learner?.id} learnerId={overview.learner?.id} />
         ) : (
           <FeedbackState
-            description="Trợ lý học tập dành cho người học. Phụ huynh xem kết quả được chia sẻ ở trang Báo cáo học tập."
+            description="Trợ lý học tập dành cho người học."
             title="Không dùng được với tài khoản này"
           />
         )

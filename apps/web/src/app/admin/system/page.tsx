@@ -133,7 +133,7 @@ export default function AdminSystemPage() {
         <AdminMetricGrid>
           <AdminMetric icon="error" label="Lỗi máy chủ (24 giờ)" note="Mã 5xx" tone="danger" value={overview?.last24Hours.errors ?? "-"} />
           <AdminMetric icon="lock" label="Đăng nhập thất bại (24 giờ)" note="Theo dõi dò mật khẩu" tone="warning" value={overview?.last24Hours.failedLogins ?? "-"} />
-          <AdminMetric icon="support_agent" label="Yêu cầu chờ xử lý" note={`${overview?.support.familyRequests ?? 0} gia đình · ${overview?.support.programDisputes ?? 0} khiếu nại gói học`} tone="info" value={overview ? overview.support.familyRequests + overview.support.programDisputes : "-"} />
+          <AdminMetric icon="support_agent" label="Yêu cầu chờ xử lý" note="Khiếu nại gói học" tone="info" value={overview ? overview.support.programDisputes : "-"} />
         </AdminMetricGrid>
 
         {overview ? (

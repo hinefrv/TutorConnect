@@ -5,7 +5,7 @@ import { RoleDashboardShell, type DashboardRole } from "@/components/layouts/rol
 import { Avatar, Button, Card, Icon, StatusBadge } from "@/components/ui";
 import { changeAccountPassword, updateAccountProfile, uploadAccountAvatar } from "@/lib/account-api";
 import { getCurrentUser, type PublicUser } from "@/lib/api";
-import { clearTokens, getAccessToken } from "@/lib/auth-storage";
+import { getAccessToken } from "@/lib/auth-storage";
 
 export function AccountSettingsScreen({ role }: { role: DashboardRole }) {
   const [user, setUser] = useState<PublicUser | null>(null);
@@ -30,7 +30,7 @@ export function AccountSettingsScreen({ role }: { role: DashboardRole }) {
         setFullName(currentUser.fullName);
         setPhone(currentUser.phone || "");
       })
-      .catch(() => clearTokens());
+      .catch((requestError) => setError(requestError instanceof Error ? requestError.message : "Không thể tải tài khoản."));
   }, []);
 
   useEffect(() => {

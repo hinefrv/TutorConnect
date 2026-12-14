@@ -92,7 +92,7 @@ export default function AdminUsersPage() {
               options={[
                 { label: "Tất cả", value: "ALL" },
                 ...(Object.keys(STAGE_LABELS) as LifecycleStage[]).map((value) => ({ label: STAGE_LABELS[value], value })),
-                { label: "Phụ huynh", value: "PARENT" },
+                
               ]}
               value={segment}
             />

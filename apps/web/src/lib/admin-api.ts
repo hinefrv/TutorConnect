@@ -1,4 +1,4 @@
-import { applyAuthHeaders } from "./auth-storage";
+import { apiFetch, applyAuthHeaders } from "./auth-storage";
 import type { EnrollmentStatus, LifecycleStage } from "./learning-api";
 import { API_URL } from "@/lib/config";
 
@@ -196,7 +196,7 @@ async function request<T>(path: string, token: string, options: RequestInit = {}
   headers.set("Content-Type", "application/json");
   await applyAuthHeaders(headers, token, options.method || "GET");
 
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await apiFetch(`${API_URL}${path}`, {
     ...options,
     headers,
     credentials: "include",

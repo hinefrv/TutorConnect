@@ -111,7 +111,7 @@ export function HeroCarousel() {
 
       <div aria-hidden="true" className="hero-shade bg-[linear-gradient(90deg,rgb(7_28_20/0.9)_0%,rgb(7_28_20/0.66)_36%,rgb(7_28_20/0.08)_68%),linear-gradient(0deg,rgb(7_28_20/0.85)_0%,transparent_42%),linear-gradient(180deg,rgb(7_28_20/0.55)_0%,transparent_20%)] max-sm:bg-[linear-gradient(0deg,rgb(7_28_20)_0%,rgb(7_28_20/0.9)_45%,rgb(7_28_20/0.15)_68%,rgb(7_28_20/0.45)_100%)]" />
 
-      <div className="home-container relative flex flex-col justify-end gap-8 pb-28 pt-28 sm:justify-center sm:pb-32 lg:pb-36">
+      <div className="home-container relative flex flex-col justify-end gap-8 pb-28 pt-28 sm:pb-32 lg:justify-center lg:pb-36">
         <div
           aria-label={`${index + 1} trên ${COUNT}: ${slide.tag}`}
           aria-live={autoplay ? "off" : "polite"}
