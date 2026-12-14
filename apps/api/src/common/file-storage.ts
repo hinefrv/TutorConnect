@@ -5,7 +5,8 @@ import {
 import { AttachmentKind } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { mkdir, writeFile } from 'fs/promises';
-import { extname, join, resolve } from 'path';
+import { extname, join, resolve, sep } from 'path';
+import { resolveUploadsRoot } from './kyc-document-file';
 
 export type MultipartFile = {
   originalname: string;
@@ -115,6 +116,42 @@ export function safeOriginalName(name: string) {
   return name.replace(/[^\p{L}\p{N}._ -]+/gu, '').trim() || 'file';
 }
 
+const MIME_TO_SAFE_EXTENSION: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'application/pdf': '.pdf',
+  'application/msword': '.doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
+    '.docx',
+  'application/vnd.ms-excel': '.xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'application/vnd.ms-powerpoint': '.ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation':
+    '.pptx',
+  'text/plain': '.txt',
+};
+
+const EXTENSION_ALIASES: Record<string, string[]> = {
+  '.jpg': ['.jpg', '.jpeg'],
+};
+
+function resolveSafeAttachmentExtension(file: MultipartFile) {
+  const expected = MIME_TO_SAFE_EXTENSION[file.mimetype];
+  if (!expected) {
+    throw new BadRequestException('unsupported file type');
+  }
+
+  const provided = extname(file.originalname).toLowerCase();
+  const allowed = EXTENSION_ALIASES[expected] ?? [expected];
+  if (provided && !allowed.includes(provided)) {
+    throw new BadRequestException('file extension does not match file type');
+  }
+
+  return expected;
+}
+
 export async function saveUploadFile(
   file: MultipartFile,
   folder: 'avatars' | 'messages',
@@ -122,11 +159,15 @@ export async function saveUploadFile(
   assertFileSize(file);
   const kind = classifyAttachment(file);
   assertContentMatchesMime(file);
-  const uploadRoot = resolve(process.cwd(), 'uploads');
-  const targetDir = join(uploadRoot, folder);
-  const extension = extname(file.originalname).toLowerCase();
+  const extension = resolveSafeAttachmentExtension(file);
+  const uploadRoot = resolveUploadsRoot();
+  const targetDir = resolve(uploadRoot, folder);
   const storedName = `${randomUUID()}${extension}`;
-  const targetPath = join(targetDir, storedName);
+  const targetPath = resolve(join(targetDir, storedName));
+
+  if (!targetPath.startsWith(`${targetDir}${sep}`)) {
+    throw new BadRequestException('invalid upload path');
+  }
 
   await mkdir(targetDir, { recursive: true });
 

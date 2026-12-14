@@ -3,17 +3,20 @@ import {
   Controller,
   Delete,
   Get,
+  Param,
+  ParseEnumPipe,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
   Req,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { Request } from 'express';
-import { ParseEnumPipe } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { TutorDocumentType } from '@prisma/client';
 import { AuthenticatedUser } from '../auth/types/auth.types';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -97,6 +100,24 @@ export class TutorsController {
     return this.tutorsService.getMyDocuments(request.user);
   }
 
+  @Get('documents/:id/file')
+  async getDocumentFile(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Res() response: Response,
+  ) {
+    const file = await this.tutorsService.getDocumentFile(request.user, id);
+    response.setHeader('Content-Type', file.contentType);
+    response.setHeader(
+      'Content-Disposition',
+      `inline; filename="${file.fileName}"`,
+    );
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    response.send(file.buffer);
+  }
+
   @Post('documents/upload-url')
   createUploadUrl(
     @Req() request: AuthenticatedRequest,
@@ -106,7 +127,11 @@ export class TutorsController {
   }
 
   @Post('me/avatar')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
   uploadAvatar(
     @Req() request: AuthenticatedRequest,
     @UploadedFile() file: MultipartFile,
@@ -115,7 +140,11 @@ export class TutorsController {
   }
 
   @Post('documents/upload')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 8 * 1024 * 1024 },
+    }),
+  )
   uploadDocument(
     @Req() request: AuthenticatedRequest,
     @Body('type', new ParseEnumPipe(TutorDocumentType)) type: TutorDocumentType,

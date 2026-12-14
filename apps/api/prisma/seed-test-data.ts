@@ -15,7 +15,7 @@ import * as bcrypt from 'bcrypt';
 import { stat } from 'fs/promises';
 import {
   ensureSeedKycPdfOnDisk,
-  resolveUploadsRoot,
+  resolvePrivateUploadsRoot,
 } from '../src/common/kyc-document-file';
 
 const BCRYPT_COST = 12;
@@ -350,11 +350,14 @@ async function seedTutor(
     TutorDocumentType.DEGREE,
   ];
 
-  const uploadsRoot = resolveUploadsRoot();
+  const privateUploadsRoot = resolvePrivateUploadsRoot();
 
   for (const type of documentTypes) {
     const seedRelativePath = `seed/${seed.email}/${type}.pdf`;
-    const diskPath = await ensureSeedKycPdfOnDisk(uploadsRoot, seedRelativePath);
+    const diskPath = await ensureSeedKycPdfOnDisk(
+      privateUploadsRoot,
+      seedRelativePath,
+    );
     const fileSizeBytes = diskPath ? (await stat(diskPath)).size : 512_000;
 
     await prisma.tutorDocument.create({
@@ -364,7 +367,7 @@ async function seedTutor(
         type,
         status: documentStatus,
         fileName: `${seed.email}-${type}.pdf`,
-        filePath: `/uploads/${seedRelativePath}`,
+        filePath: `private-uploads/${seedRelativePath}`,
         mimeType: 'application/pdf',
         fileSizeBytes,
         reviewedAt: isSubmitted ? now : null,

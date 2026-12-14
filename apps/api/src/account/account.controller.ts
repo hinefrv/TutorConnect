@@ -35,7 +35,11 @@ export class AccountController {
   }
 
   @Post('avatar')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
   uploadAvatar(
     @Req() request: AuthenticatedRequest,
     @UploadedFile() file: MultipartFile,

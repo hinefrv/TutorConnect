@@ -17,7 +17,10 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AuthenticatedUser } from '../auth/types/auth.types';
 import { RateLimitGuard } from '../common/guards/rate-limit.guard';
 import { RateLimit } from '../common/decorators/rate-limit.decorator';
-import { ATTACHMENT_MAX_FILES } from '../common/file-storage';
+import {
+  ATTACHMENT_MAX_FILES,
+  ATTACHMENT_MAX_SIZE_BYTES,
+} from '../common/file-storage';
 import type { MultipartFile } from '../common/file-storage';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 import { SendMessageDto } from './dto/send-message.dto';
@@ -57,7 +60,14 @@ export class MessagesController {
   @UseGuards(RateLimitGuard)
   @RateLimit({ limit: 30, windowMs: 60_000 })
   @Post('conversations/:id/messages')
-  @UseInterceptors(FilesInterceptor('files', ATTACHMENT_MAX_FILES))
+  @UseInterceptors(
+    FilesInterceptor('files', ATTACHMENT_MAX_FILES, {
+      limits: {
+        fileSize: ATTACHMENT_MAX_SIZE_BYTES,
+        files: ATTACHMENT_MAX_FILES,
+      },
+    }),
+  )
   async sendMessage(
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,

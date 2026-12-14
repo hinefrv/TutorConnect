@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import { DashboardShell, Icon } from "@/components/tutor/dashboard-shell";
 import { getAccessToken } from "@/lib/auth-storage";
-import { getMyTutorProfile, type TutorDocument, type TutorProfile, type TutorVerificationStatus } from "@/lib/tutor-api";
+import { getMyTutorProfile, openProtectedTutorDocument, type TutorDocument, type TutorProfile, type TutorVerificationStatus } from "@/lib/tutor-api";
 
 const API_ASSET_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1").replace(/\/api\/v1\/?$/, "");
 
@@ -328,6 +328,23 @@ function SubjectsCard({ profile }: { profile: TutorProfile }) {
 }
 
 function DocumentsCard({ documents, status }: { documents: TutorDocument[]; status: TutorVerificationStatus }) {
+  const [openingDocId, setOpeningDocId] = useState("");
+  const [docError, setDocError] = useState("");
+
+  async function handleViewDocument(documentId: string) {
+    const token = getAccessToken();
+    if (!token) return;
+    setOpeningDocId(documentId);
+    setDocError("");
+    try {
+      await openProtectedTutorDocument(token, documentId);
+    } catch (requestError) {
+      setDocError(requestError instanceof Error ? requestError.message : "Không thể mở tài liệu xác minh.");
+    } finally {
+      setOpeningDocId("");
+    }
+  }
+
   return (
     <section className="rounded-xl border border-[var(--outline-variant)] bg-white p-6 shadow-sm">
       <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
@@ -336,7 +353,7 @@ function DocumentsCard({ documents, status }: { documents: TutorDocument[]; stat
             <Icon name="verified_user" className="text-[var(--primary)]" />
             Tài liệu xác minh
           </h3>
-          <p className="mt-1 text-sm text-[var(--on-surface-variant)]">Các tài liệu dùng để xác thực hồ sơ gia sư.</p>
+          <p className="mt-1 text-sm text-[var(--on-surface-variant)]">Các tài liệu dùng để xác thực hồ sơ gia sư (chỉ bạn và quản trị viên mới có quyền xem).</p>
         </div>
         {status === "REJECTED" ? (
           <span className="w-fit rounded-full border border-[var(--error)] bg-[var(--error-container)] px-3 py-1 text-xs font-bold text-[var(--error)]">
@@ -344,6 +361,7 @@ function DocumentsCard({ documents, status }: { documents: TutorDocument[]; stat
           </span>
         ) : null}
       </div>
+      {docError ? <p className="mb-4 rounded-lg bg-[var(--error-container)] px-3 py-2 text-sm font-medium text-[var(--error)]">{docError}</p> : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {documents.length ? documents.map((doc) => (
           <div
@@ -366,12 +384,23 @@ function DocumentsCard({ documents, status }: { documents: TutorDocument[]; stat
             <p className={["mt-3 text-sm font-medium", doc.status === "REJECTED" ? "text-[var(--error)]" : "text-[var(--on-surface-variant)]"].join(" ")}>
               {doc.status === "REJECTED" ? `Bị từ chối: ${doc.rejectionReason}` : doc.status === "APPROVED" ? "Đã duyệt" : "Đang xử lý"}
             </p>
-            {doc.status === "REJECTED" ? (
-              <button className="mt-4 flex w-full items-center justify-center gap-2 rounded bg-[var(--error)] px-4 py-2 text-sm font-bold text-white" type="button">
-                <Icon name="upload" className="text-[18px]" />
-                Tải lại tài liệu
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--primary)] px-3 py-1.5 text-xs font-bold text-[var(--primary)] transition hover:bg-[var(--primary-fixed)] disabled:opacity-50"
+                disabled={openingDocId === doc.id}
+                onClick={() => void handleViewDocument(doc.id)}
+                type="button"
+              >
+                <Icon name="visibility" className="text-[16px]" />
+                {openingDocId === doc.id ? "Đang mở..." : "Xem file"}
               </button>
-            ) : null}
+              {doc.status === "REJECTED" ? (
+                <Link className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--error)] px-3 py-1.5 text-xs font-bold text-white" href="/tutor/onboarding">
+                  <Icon name="upload" className="text-[16px]" />
+                  Tải lại tài liệu
+                </Link>
+              ) : null}
+            </div>
           </div>
         )) : (
           <p className="col-span-full rounded-lg border border-dashed border-[var(--outline-variant)] bg-[var(--surface)] p-4 text-sm text-[var(--on-surface-variant)]">

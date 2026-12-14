@@ -1,5 +1,9 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return */
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   BookingStatus,
   NotificationType,
@@ -387,7 +391,7 @@ describe('TutorsService (Mục 2)', () => {
     expect(byKeyword.items[0].id).toBe('tutor-hcm');
   });
 
-  it('resolves seeded KYC document paths to public /uploads/seed/... URLs and generates valid PDF bytes', async () => {
+  it('serializes KYC documents to protected /api/v1/tutors/documents/:id/file URLs and restricts access to admin or owner', async () => {
     const seededProfile = makeProfile({
       documents: [
         {
@@ -403,9 +407,19 @@ describe('TutorsService (Mục 2)', () => {
         },
       ],
     });
+    const documentRow = {
+      id: 'doc-seed-1',
+      fileName: 'tutor.pending@test.local-NATIONAL_ID_FRONT.pdf',
+      filePath: 'seed/tutor.pending@test.local/NATIONAL_ID_FRONT.pdf',
+      mimeType: 'application/pdf',
+      tutorProfile: { userId: tutorUser.id },
+    };
     const prisma = {
       tutorProfile: {
         findUnique: jest.fn().mockResolvedValue(seededProfile),
+      },
+      tutorDocument: {
+        findFirst: jest.fn().mockResolvedValue(documentRow),
       },
     };
     const service = new TutorsService(
@@ -415,8 +429,60 @@ describe('TutorsService (Mục 2)', () => {
 
     const detail = await service.getAdminTutor(seededProfile.id);
     expect(detail.documents[0].filePath).toMatch(
-      /^https?:\/\/[^/]+\/uploads\/seed\/tutor\.pending@test\.local\/NATIONAL_ID_FRONT\.pdf$/,
+      /^https?:\/\/[^/]+\/api\/v1\/tutors\/documents\/doc-seed-1\/file$/,
     );
+
+    // Admin can view KYC document
+    const adminFile = await service.getDocumentFile(
+      {
+        id: 'admin-1',
+        email: 'admin@example.com',
+        role: UserRole.ADMIN,
+        status: UserStatus.ACTIVE,
+      },
+      'doc-seed-1',
+    );
+    expect(adminFile.contentType).toBe('application/pdf');
+    expect(adminFile.buffer.subarray(0, 8).toString('utf8')).toBe('%PDF-1.4');
+
+    // Document owner (tutor) can view their own KYC document
+    const ownerFile = await service.getDocumentFile(tutorUser, 'doc-seed-1');
+    expect(ownerFile.buffer.subarray(0, 8).toString('utf8')).toBe('%PDF-1.4');
+
+    // Student cannot view another tutor's KYC document
+    await expect(
+      service.getDocumentFile(
+        {
+          id: 'student-1',
+          email: 'student@example.com',
+          role: UserRole.STUDENT,
+          status: UserStatus.ACTIVE,
+        },
+        'doc-seed-1',
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    // Another tutor cannot view someone else's KYC document
+    await expect(
+      service.getDocumentFile(
+        {
+          id: 'other-tutor-2',
+          email: 'other@example.com',
+          role: UserRole.TUTOR,
+          status: UserStatus.ACTIVE,
+        },
+        'doc-seed-1',
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    // Path traversal attempts are rejected with NotFoundException
+    prisma.tutorDocument.findFirst.mockResolvedValueOnce({
+      ...documentRow,
+      filePath: 'private-uploads/../../etc/passwd',
+    });
+    await expect(
+      service.getDocumentFile(tutorUser, 'doc-seed-1'),
+    ).rejects.toBeInstanceOf(NotFoundException);
 
     const pdfBuffer = buildSeedKycPdfBuffer({
       tutorLabel: 'tutor.pending@test.local',

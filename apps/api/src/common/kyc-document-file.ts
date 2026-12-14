@@ -2,17 +2,29 @@ import { existsSync } from 'fs';
 import { mkdir, writeFile } from 'fs/promises';
 import { dirname, extname, resolve, sep } from 'path';
 
-export function resolveUploadsRoot(): string {
-  // Works whether compiled into dist/src/common or run via ts-node from src/common,
-  // and regardless of whether process.cwd() is repo root or apps/api.
+function resolveApiRoot(): string {
   const cwd = process.cwd();
   if (existsSync(resolve(cwd, 'nest-cli.json'))) {
-    return resolve(cwd, 'uploads');
+    return cwd;
   }
   if (existsSync(resolve(cwd, 'apps/api/nest-cli.json'))) {
-    return resolve(cwd, 'apps/api/uploads');
+    return resolve(cwd, 'apps/api');
   }
-  return resolve(__dirname, '..', '..', '..', 'uploads');
+  return resolve(__dirname, '..', '..', '..');
+}
+
+export function resolveUploadsRoot(): string {
+  return resolve(resolveApiRoot(), 'uploads');
+}
+
+export function resolvePrivateUploadsRoot(): string {
+  return resolve(resolveApiRoot(), 'private-uploads');
+}
+
+function isStrictlyInside(rootDir: string, candidatePath: string): boolean {
+  const normalizedRoot = resolve(rootDir);
+  const normalizedCandidate = resolve(candidatePath);
+  return normalizedCandidate.startsWith(`${normalizedRoot}${sep}`);
 }
 
 function escapePdfText(input: string): string {
@@ -83,10 +95,17 @@ export function buildSeedKycPdfBuffer(meta: {
 }
 
 export async function ensureSeedKycPdfOnDisk(
-  uploadsRoot: string,
+  storageRoot: string,
   seedSubpath: string,
 ): Promise<string | null> {
-  const cleaned = decodeURIComponent(seedSubpath).replace(/^\/+/, '');
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(seedSubpath);
+  } catch {
+    return null;
+  }
+
+  const cleaned = decoded.replace(/^\/+/, '');
   if (
     !cleaned.startsWith('seed/') ||
     extname(cleaned).toLowerCase() !== '.pdf'
@@ -94,9 +113,9 @@ export async function ensureSeedKycPdfOnDisk(
     return null;
   }
 
-  const seedRoot = resolve(uploadsRoot, 'seed');
-  const targetPath = resolve(uploadsRoot, cleaned);
-  if (!targetPath.startsWith(`${seedRoot}${sep}`)) {
+  const seedRoot = resolve(storageRoot, 'seed');
+  const targetPath = resolve(storageRoot, cleaned);
+  if (!isStrictlyInside(seedRoot, targetPath)) {
     return null;
   }
 
@@ -120,4 +139,82 @@ export async function ensureSeedKycPdfOnDisk(
   await mkdir(dirname(targetPath), { recursive: true });
   await writeFile(targetPath, buffer);
   return targetPath;
+}
+
+export async function resolveKycDocumentDiskPath(
+  storedFilePath: string,
+): Promise<string | null> {
+  const trimmed = storedFilePath.trim();
+  if (!trimmed || /^https?:\/\//i.test(trimmed)) {
+    return null;
+  }
+
+  const normalized = trimmed.replace(/\\/g, '/').replace(/^\/+/, '');
+  const privateRoot = resolvePrivateUploadsRoot();
+  const publicUploadsRoot = resolveUploadsRoot();
+
+  // 1. New private storage paths: private-uploads/tutor-documents/... or private-uploads/seed/...
+  if (normalized.startsWith('private-uploads/')) {
+    const relative = normalized.slice('private-uploads/'.length);
+    if (relative.startsWith('seed/')) {
+      return ensureSeedKycPdfOnDisk(privateRoot, relative);
+    }
+    const candidate = resolve(privateRoot, relative);
+    if (!isStrictlyInside(privateRoot, candidate)) {
+      return null;
+    }
+    return existsSync(candidate) ? candidate : null;
+  }
+
+  // 2. Seeded KYC paths (legacy 'seed/...' or '/uploads/seed/...')
+  const seedRelative = normalized.startsWith('uploads/seed/')
+    ? normalized.slice('uploads/'.length)
+    : normalized.startsWith('seed/')
+      ? normalized
+      : null;
+
+  if (seedRelative) {
+    return ensureSeedKycPdfOnDisk(privateRoot, seedRelative);
+  }
+
+  // 3. Legacy uploaded KYC paths ('/uploads/tutor-documents/...' or 'tutor-documents/...')
+  const docRelative = normalized.startsWith('uploads/tutor-documents/')
+    ? normalized.slice('uploads/'.length)
+    : normalized.startsWith('tutor-documents/')
+      ? normalized
+      : null;
+
+  if (docRelative) {
+    const privateCandidate = resolve(privateRoot, docRelative);
+    if (
+      isStrictlyInside(
+        resolve(privateRoot, 'tutor-documents'),
+        privateCandidate,
+      ) &&
+      existsSync(privateCandidate)
+    ) {
+      return privateCandidate;
+    }
+
+    const legacyCandidate = resolve(publicUploadsRoot, docRelative);
+    if (
+      isStrictlyInside(
+        resolve(publicUploadsRoot, 'tutor-documents'),
+        legacyCandidate,
+      ) &&
+      existsSync(legacyCandidate)
+    ) {
+      return legacyCandidate;
+    }
+  }
+
+  return null;
+}
+
+export function sanitizeDownloadFileName(fileName: string): string {
+  const cleaned = fileName
+    .replace(/[\r\n"\\/]/g, '_')
+    .replace(/[^\x20-\x7E]/g, '_')
+    .trim();
+  return cleaned || 'kyc-document';
 }

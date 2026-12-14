@@ -4,8 +4,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { mkdir, writeFile } from 'fs/promises';
-import { extname, resolve } from 'path';
+import { mkdir, readFile, writeFile } from 'fs/promises';
+import { extname, resolve, sep } from 'path';
 import { randomUUID } from 'crypto';
 import {
   AdminAuditAction,
@@ -40,7 +40,12 @@ import {
   searchTokens,
 } from '../common/search-text';
 import { assertContentMatchesMime } from '../common/file-storage';
-import { resolveUploadsRoot } from '../common/kyc-document-file';
+import {
+  resolveKycDocumentDiskPath,
+  resolvePrivateUploadsRoot,
+  resolveUploadsRoot,
+  sanitizeDownloadFileName,
+} from '../common/kyc-document-file';
 
 const tutorProfileInclude = {
   user: true,
@@ -567,7 +572,10 @@ export class TutorsService {
       create: { userId: user.id },
       update: {},
     });
-    const stored = await this.storeUpload(file, `tutor-documents/${user.id}`);
+    const stored = await this.storePrivateUpload(
+      file,
+      `tutor-documents/${user.id}`,
+    );
 
     const document = await this.prisma.tutorDocument.create({
       data: {
@@ -575,13 +583,60 @@ export class TutorsService {
         uploadedById: user.id,
         type,
         fileName: file.originalname,
-        filePath: stored.publicUrl,
+        filePath: stored.storagePath,
         mimeType: file.mimetype || 'application/octet-stream',
         fileSizeBytes: file.size,
       },
     });
 
     return this.serializeDocument(document);
+  }
+
+  async getDocumentFile(user: AuthenticatedUser, documentId: string) {
+    const document = await this.prisma.tutorDocument.findFirst({
+      where: { id: documentId, deletedAt: null },
+      include: {
+        tutorProfile: {
+          select: { userId: true },
+        },
+      },
+    });
+
+    if (!document) {
+      throw new NotFoundException('document not found');
+    }
+
+    const isAdmin =
+      user.role === UserRole.ADMIN || user.role === UserRole.SUPER_ADMIN;
+    const isOwner = document.tutorProfile.userId === user.id;
+
+    if (!isAdmin && !isOwner) {
+      throw new ForbiddenException(
+        'you do not have permission to view this document',
+      );
+    }
+
+    const diskPath = await resolveKycDocumentDiskPath(document.filePath);
+    if (!diskPath) {
+      throw new NotFoundException('document file not found');
+    }
+
+    const buffer = await readFile(diskPath);
+    const allowedMimeTypes = new Set([
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'application/pdf',
+    ]);
+    const contentType = allowedMimeTypes.has(document.mimeType)
+      ? document.mimeType
+      : 'application/octet-stream';
+
+    return {
+      buffer,
+      contentType,
+      fileName: sanitizeDownloadFileName(document.fileName),
+    };
   }
 
   async listAdminTutors(status?: TutorVerificationStatus) {
@@ -1086,7 +1141,7 @@ export class TutorsService {
     const absoluteDirectory = resolve(uploadRoot, safeFolder);
     const absolutePath = resolve(absoluteDirectory, fileName);
 
-    if (!absolutePath.startsWith(uploadRoot)) {
+    if (!absolutePath.startsWith(`${uploadRoot}${sep}`)) {
       throw new BadRequestException('invalid upload path');
     }
 
@@ -1096,6 +1151,28 @@ export class TutorsService {
     return {
       relativePath,
       publicUrl: `/uploads/${relativePath}`,
+    };
+  }
+
+  private async storePrivateUpload(file: MultipartFile, folder: string) {
+    const extension = this.resolveSafeExtension(file);
+    const safeFolder = folder.replace(/[^a-zA-Z0-9/_-]/g, '_');
+    const fileName = `${Date.now()}-${randomUUID()}${extension}`;
+    const relativePath = `${safeFolder}/${fileName}`;
+    const privateRoot = resolvePrivateUploadsRoot();
+    const absoluteDirectory = resolve(privateRoot, safeFolder);
+    const absolutePath = resolve(absoluteDirectory, fileName);
+
+    if (!absolutePath.startsWith(`${privateRoot}${sep}`)) {
+      throw new BadRequestException('invalid upload path');
+    }
+
+    await mkdir(absoluteDirectory, { recursive: true });
+    await writeFile(absolutePath, file.buffer);
+
+    return {
+      relativePath,
+      storagePath: `private-uploads/${relativePath}`,
     };
   }
 
@@ -1289,6 +1366,15 @@ export class TutorsService {
     };
   }
 
+  private toProtectedDocumentUrl(documentId: string) {
+    const baseUrl = (
+      process.env.API_PUBLIC_URL ??
+      `http://localhost:${process.env.PORT ?? 3001}`
+    ).replace(/\/+$/, '');
+
+    return `${baseUrl}/api/v1/tutors/documents/${documentId}/file`;
+  }
+
   private serializeDocument(document: {
     id: string;
     type: TutorDocumentType;
@@ -1305,7 +1391,7 @@ export class TutorsService {
       type: document.type,
       status: document.status,
       fileName: document.fileName,
-      filePath: this.toPublicUploadUrl(document.filePath) ?? document.filePath,
+      filePath: this.toProtectedDocumentUrl(document.id),
       mimeType: document.mimeType,
       fileSizeBytes: document.fileSizeBytes,
       rejectionReason: document.rejectionReason,

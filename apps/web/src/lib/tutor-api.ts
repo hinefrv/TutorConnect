@@ -269,3 +269,60 @@ export function rejectTutor(token: string, id: string, reason: string) {
     body: JSON.stringify({ reason }),
   });
 }
+
+export async function fetchProtectedTutorDocumentBlob(token: string, documentId: string): Promise<Blob> {
+  const headers = new Headers();
+  await applyAuthHeaders(headers, token, "GET");
+
+  const response = await fetch(`${API_URL}/tutors/documents/${encodeURIComponent(documentId)}/file`, {
+    method: "GET",
+    headers,
+    credentials: "include",
+  });
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const message =
+      typeof body?.message === "string"
+        ? body.message
+        : response.status === 403
+          ? "Bạn không có quyền xem tài liệu này."
+          : response.status === 401
+            ? "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
+            : "Không thể tải tài liệu xác minh.";
+    throw new Error(message);
+  }
+
+  return response.blob();
+}
+
+export async function openProtectedTutorDocument(token: string, documentId: string): Promise<void> {
+  const previewWindow = window.open("about:blank", "_blank");
+  if (previewWindow) {
+    previewWindow.opener = null;
+  }
+
+  try {
+    const blob = await fetchProtectedTutorDocumentBlob(token, documentId);
+    const objectUrl = URL.createObjectURL(blob);
+
+    if (previewWindow && !previewWindow.closed) {
+      previewWindow.location.href = objectUrl;
+    } else {
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.target = "_blank";
+      link.rel = "noreferrer";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    }
+
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+  } catch (error) {
+    if (previewWindow && !previewWindow.closed) {
+      previewWindow.close();
+    }
+    throw error;
+  }
+}

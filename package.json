@@ -13,6 +13,9 @@
     "test": "npm --workspaces run test",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
+    "test:load": "node scripts/load-test.mjs",
+    "test:load:phone": "node scripts/load-test.mjs --profile phone",
+    "test:load:stress": "node scripts/load-test.mjs --profile stress",
     "seed:e2e": "npm --workspace apps/api run seed:admin && npm --workspace apps/api run seed:test-data"
   },
   "devDependencies": {

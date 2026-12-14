@@ -6,20 +6,7 @@ import { AdminLayout } from "@/components/admin/admin-layout";
 import { AdminAlert, AdminPage, AdminPageHeader, TutorStatusBadge } from "@/components/admin/admin-ui";
 import { Button, Card, CardDescription, CardHeader, CardTitle, ConfirmDialog, FeedbackState, Icon, Skeleton, StatusBadge } from "@/components/ui";
 import { getAccessToken } from "@/lib/auth-storage";
-import { approveTutor, getAdminTutor, rejectTutor, type TutorProfile, type TutorVerificationStatus } from "@/lib/tutor-api";
-
-const API_ASSET_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1").replace(/\/api\/v1\/?$/, "");
-
-function resolveDocumentUrl(filePath?: string | null) {
-  if (!filePath) return "#";
-  if (/^https?:\/\//.test(filePath)) return filePath;
-  if (filePath.startsWith("/uploads/")) return `${API_ASSET_ORIGIN}${filePath}`;
-  if (filePath.startsWith("uploads/")) return `${API_ASSET_ORIGIN}/${filePath}`;
-  if (filePath.startsWith("seed/") || filePath.startsWith("/seed/")) {
-    return `${API_ASSET_ORIGIN}/uploads/${filePath.replace(/^\/+/, "")}`;
-  }
-  return filePath;
-}
+import { approveTutor, getAdminTutor, openProtectedTutorDocument, rejectTutor, type TutorProfile, type TutorVerificationStatus } from "@/lib/tutor-api";
 
 const statusLabels: Record<TutorVerificationStatus, string> = {
   APPROVED: "Đã duyệt",
@@ -39,6 +26,7 @@ export function AdminTutorDetailScreen({ initialStatus, tutorId }: { initialStat
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [openingDocId, setOpeningDocId] = useState("");
   const [pendingAction, setPendingAction] = useState<"approve" | "reject" | null>(null);
 
   useEffect(() => {
@@ -89,6 +77,24 @@ export function AdminTutorDetailScreen({ initialStatus, tutorId }: { initialStat
       setError(requestError instanceof Error ? requestError.message : "Không thể từ chối hồ sơ.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleOpenDocument(documentId: string) {
+    const token = getAccessToken();
+    if (!token) {
+      setError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+      return;
+    }
+
+    setOpeningDocId(documentId);
+    setError("");
+    try {
+      await openProtectedTutorDocument(token, documentId);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Không thể mở tài liệu xác minh.");
+    } finally {
+      setOpeningDocId("");
     }
   }
 
@@ -173,10 +179,15 @@ export function AdminTutorDetailScreen({ initialStatus, tutorId }: { initialStat
                           </div>
                           <StatusBadge dot={false} tone="neutral">{document.status}</StatusBadge>
                         </div>
-                        <a className="mt-4 inline-flex min-h-11 items-center gap-1 rounded-[var(--radius-md)] border border-[var(--primary)] px-3 py-2 text-sm font-bold text-[var(--primary)] hover:bg-[var(--surface-container-low)]" href={resolveDocumentUrl(document.filePath)} rel="noreferrer" target="_blank">
+                        <button
+                          className="mt-4 inline-flex min-h-11 items-center gap-1 rounded-[var(--radius-md)] border border-[var(--primary)] px-3 py-2 text-sm font-bold text-[var(--primary)] transition hover:bg-[var(--surface-container-low)] disabled:opacity-50"
+                          disabled={openingDocId === document.id}
+                          onClick={() => void handleOpenDocument(document.id)}
+                          type="button"
+                        >
                           <Icon name="visibility" />
-                          Xem file
-                        </a>
+                          {openingDocId === document.id ? "Đang mở..." : "Xem file"}
+                        </button>
                       </article>
                     ))}
                   </div>

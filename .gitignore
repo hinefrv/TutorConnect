@@ -8,6 +8,8 @@ build/
 out/
 coverage/
 apps/api/uploads/
+apps/api/private-uploads/
+.last-deploy-lock.sha256
 
 # Local agent/tooling artifacts
 .agents/
