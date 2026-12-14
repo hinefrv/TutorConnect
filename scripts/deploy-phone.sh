@@ -32,12 +32,12 @@ fi
 pm2 save
 
 echo "==> [6/6] Running healthchecks..."
-for i in $(seq 1 20); do
+for i in $(seq 1 60); do
   if curl -sf http://127.0.0.1:3001/api/v1/health >/dev/null; then
     echo "API is healthy."
     break
   fi
-  if [ "$i" -eq 20 ]; then
+  if [ "$i" -eq 60 ]; then
     echo "ERROR: API failed healthcheck!" >&2
     pm2 logs tutorconnect-api --lines 40 --nostream || true
     exit 1
@@ -45,12 +45,12 @@ for i in $(seq 1 20); do
   sleep 1
 done
 
-for i in $(seq 1 20); do
+for i in $(seq 1 40); do
   if curl -sf http://127.0.0.1:3000 >/dev/null; then
     echo "Web is healthy."
     break
   fi
-  if [ "$i" -eq 20 ]; then
+  if [ "$i" -eq 40 ]; then
     echo "ERROR: Web failed healthcheck!" >&2
     pm2 logs tutorconnect-web --lines 40 --nostream || true
     exit 1
