@@ -12,9 +12,15 @@ import {
   UserStatus,
 } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { stat } from 'fs/promises';
+import {
+  ensureSeedKycPdfOnDisk,
+  resolveUploadsRoot,
+} from '../src/common/kyc-document-file';
 
 const BCRYPT_COST = 12;
 const TEST_PASSWORD = 'Test@123456';
+const VN_TIMEZONE_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 type SubjectSeed = {
   name: string;
@@ -51,20 +57,26 @@ function requireEnv(name: string) {
 }
 
 function weekStart(date = new Date()) {
-  const current = new Date(
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
+  const vnDate = new Date(date.getTime() + VN_TIMEZONE_OFFSET_MS);
+  const vnStart = new Date(
+    Date.UTC(
+      vnDate.getUTCFullYear(),
+      vnDate.getUTCMonth(),
+      vnDate.getUTCDate(),
+    ),
   );
-  const day = current.getUTCDay();
+  const day = vnStart.getUTCDay();
   const offset = day === 0 ? -6 : 1 - day;
-  current.setUTCDate(current.getUTCDate() + offset);
-  return current;
+  vnStart.setUTCDate(vnStart.getUTCDate() + offset);
+  return new Date(vnStart.getTime() - VN_TIMEZONE_OFFSET_MS);
 }
 
-function slotDate(baseWeekStart: Date, dayOffset: number, hour: number) {
-  const date = new Date(baseWeekStart);
-  date.setUTCDate(baseWeekStart.getUTCDate() + dayOffset);
-  date.setUTCHours(hour, 0, 0, 0);
-  return date;
+function slotDate(baseWeekStart: Date, dayOffset: number, vnHour: number) {
+  return new Date(
+    baseWeekStart.getTime() +
+      dayOffset * 24 * 60 * 60 * 1000 +
+      vnHour * 60 * 60 * 1000,
+  );
 }
 
 function addHours(date: Date, hours: number) {
@@ -338,7 +350,13 @@ async function seedTutor(
     TutorDocumentType.DEGREE,
   ];
 
+  const uploadsRoot = resolveUploadsRoot();
+
   for (const type of documentTypes) {
+    const seedRelativePath = `seed/${seed.email}/${type}.pdf`;
+    const diskPath = await ensureSeedKycPdfOnDisk(uploadsRoot, seedRelativePath);
+    const fileSizeBytes = diskPath ? (await stat(diskPath)).size : 512_000;
+
     await prisma.tutorDocument.create({
       data: {
         tutorProfileId: profile.id,
@@ -346,9 +364,9 @@ async function seedTutor(
         type,
         status: documentStatus,
         fileName: `${seed.email}-${type}.pdf`,
-        filePath: `seed/${seed.email}/${type}.pdf`,
+        filePath: `/uploads/${seedRelativePath}`,
         mimeType: 'application/pdf',
-        fileSizeBytes: 512_000,
+        fileSizeBytes,
         reviewedAt: isSubmitted ? now : null,
         rejectionReason: isRejected && type === TutorDocumentType.DEGREE ? seed.rejectionReason : null,
       },
@@ -364,7 +382,7 @@ async function seedTutor(
     const hours = [8, 10, 14, 19, 20];
     const minBookableStart = new Date(Date.now() + 60 * 60 * 1000);
 
-    for (let day = 0; day < 7; day += 1) {
+    for (let day = 0; day < 14; day += 1) {
       for (const hour of hours) {
         if ((day + hour + seed.email.length) % 3 === 0) {
           continue;

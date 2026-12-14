@@ -402,7 +402,11 @@ describe('BookingsService', () => {
     const notifications = createNotificationsMock();
     const service = new BookingsService(prisma as any, notifications as any);
 
-    const result = await service.cancel(student as any, booking.id, 'Bận đột xuất');
+    const result = await service.cancel(
+      student as any,
+      booking.id,
+      'Bận đột xuất',
+    );
 
     expect(tx.availabilitySlot.update).toHaveBeenCalledWith({
       where: { id: booking.availabilitySlotId },

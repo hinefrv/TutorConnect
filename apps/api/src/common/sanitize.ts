@@ -26,7 +26,7 @@ export function sanitizePlainText(value: string): string {
  * validation/transformation. Non-string values are passed through unchanged.
  */
 export function SanitizeText() {
-  return Transform(({ value }) =>
+  return Transform(({ value }: { value: unknown }): unknown =>
     typeof value === 'string' ? sanitizePlainText(value) : value,
   );
 }

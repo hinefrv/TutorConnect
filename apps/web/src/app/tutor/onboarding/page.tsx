@@ -604,6 +604,8 @@ function ProfileStep({
             <option value="Hà Nội">Hà Nội</option>
             <option value="TP. Hồ Chí Minh">TP. Hồ Chí Minh</option>
             <option value="Đà Nẵng">Đà Nẵng</option>
+            <option value="Cần Thơ">Cần Thơ</option>
+            <option value="Hải Phòng">Hải Phòng</option>
           </select>
         </label>
         <InputField label="Quận/Huyện" onChange={setDistrict} placeholder="VD: Quận 1" value={district} />

@@ -21,6 +21,17 @@ import { Badge, FeedbackState, Icon, Skeleton } from "@/components/ui";
 type ScreenState = "loading" | "ready" | "empty" | "error";
 
 const API_ASSET_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1").replace(/\/api\/v1\/?$/, "");
+const VN_TIME_ZONE = "Asia/Ho_Chi_Minh";
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+function nextVnWeekStartIso(now = new Date()) {
+  const vnDate = new Date(now.getTime() + VN_OFFSET_MS);
+  const vnStart = new Date(Date.UTC(vnDate.getUTCFullYear(), vnDate.getUTCMonth(), vnDate.getUTCDate()));
+  const day = vnStart.getUTCDay();
+  const offset = day === 0 ? -6 : 1 - day;
+  vnStart.setUTCDate(vnStart.getUTCDate() + offset + 7);
+  return new Date(vnStart.getTime() - VN_OFFSET_MS).toISOString();
+}
 
 function resolveImageSrc(src?: string | null) {
   if (!src) return "";
@@ -143,9 +154,28 @@ export function TutorSearchScreen() {
 
         Promise.allSettled(
           previewTutors.map(async (tutor) => {
+            const now = new Date();
             const availability = await getPublicTutorAvailability(tutor.id);
-            const slots = availability.slots
-              .filter((slot) => slot.isAvailable && !slot.isBooked && new Date(slot.startsAt) >= new Date())
+            const futureSlots = availability.slots.filter(
+              (slot) => slot.isAvailable && !slot.isBooked && new Date(slot.startsAt) >= now,
+            );
+
+            if (futureSlots.length < 3) {
+              const nextWeekAvailability = await getPublicTutorAvailability(
+                tutor.id,
+                nextVnWeekStartIso(now),
+              ).catch(() => null);
+              if (nextWeekAvailability?.slots.length) {
+                const seen = new Set(futureSlots.map((slot) => slot.id));
+                for (const slot of nextWeekAvailability.slots) {
+                  if (slot.isAvailable && !slot.isBooked && new Date(slot.startsAt) >= now && !seen.has(slot.id)) {
+                    futureSlots.push(slot);
+                  }
+                }
+              }
+            }
+
+            const slots = futureSlots
               .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())
               .slice(0, 3);
 
@@ -247,11 +277,11 @@ export function TutorSearchScreen() {
         className="sticky top-[72px] z-20 border-b border-[var(--outline-variant)] bg-[var(--surface-container-lowest)]"
       >
         <form
-          className="mx-auto flex max-w-[1280px] flex-col gap-3 px-5 py-3 sm:px-8 lg:flex-row lg:items-center lg:justify-between lg:px-20"
+          className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-5 py-3 sm:px-8 lg:px-20"
           key={`${query}|${subjectId}|${level}|${city}|${teachingMode}|${priceRange}|${sort}`}
           onSubmit={handleFilterSubmit}
         >
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 xl:flex-nowrap">
+          <div className="flex flex-wrap items-center gap-2">
             <SearchSuggestField query={query} subjects={subjects} tutors={items} />
 
             <select
@@ -331,13 +361,13 @@ export function TutorSearchScreen() {
             </select>
           </div>
 
-          <div className="flex shrink-0 items-center justify-between gap-4 lg:justify-end">
-            <span className="whitespace-nowrap text-sm tabular-nums text-[var(--on-surface-variant)]">
+          <div className="ml-auto flex shrink-0 items-center justify-between gap-3">
+            <span className="whitespace-nowrap text-xs font-medium tabular-nums text-[var(--on-surface-variant)] sm:text-sm">
               {effectiveState === "ready" ? `${total} gia sư phù hợp` : effectiveState === "loading" ? "Đang tìm..." : "0 gia sư"}
             </span>
             <select
               aria-label="Sắp xếp kết quả"
-              className="cursor-pointer rounded-lg border border-[var(--outline-variant)] bg-[var(--surface)] px-3 py-1.5 text-sm font-medium text-[var(--on-surface)] outline-none focus:border-[var(--primary)]"
+              className="cursor-pointer rounded-lg border border-[var(--outline-variant)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--on-surface)] outline-none focus:border-[var(--primary)]"
               defaultValue={sort}
               name="sort"
               onChange={(event) => event.currentTarget.form?.requestSubmit()}
@@ -454,7 +484,7 @@ function SearchSuggestField({
   }, [subjects, tutors, value]);
 
   return (
-    <div className="relative min-w-[180px] flex-1 xl:max-w-[230px]">
+    <div className="relative w-full min-w-[170px] sm:w-[200px]">
       <Icon
         className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[18px] text-[var(--on-surface-variant)]"
         name="search"
@@ -689,8 +719,8 @@ function TutorCard({ slots, tutor }: { slots: TutorAvailabilitySlot[]; tutor: Pu
 
 function formatSlotChip(slot: TutorAvailabilitySlot) {
   const startsAt = new Date(slot.startsAt);
-  const weekday = startsAt.toLocaleDateString("vi-VN", { weekday: "short" });
-  const time = startsAt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+  const weekday = startsAt.toLocaleDateString("vi-VN", { timeZone: VN_TIME_ZONE, weekday: "short" });
+  const time = startsAt.toLocaleTimeString("vi-VN", { timeZone: VN_TIME_ZONE, hour: "2-digit", minute: "2-digit" });
   return `${weekday} · ${time}`;
 }
 

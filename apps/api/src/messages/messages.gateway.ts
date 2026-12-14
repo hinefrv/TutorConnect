@@ -13,21 +13,42 @@ import { ACCESS_TOKEN_COOKIE } from '../auth/auth.constants';
 import { JwtAccessPayload } from '../auth/types/auth.types';
 import { MessagesService } from './messages.service';
 
-type AuthenticatedSocket = Socket & {
-  data: {
-    user?: {
-      id: string;
-      email: string;
-      role: string;
-      status: string;
-    };
-  };
+type SocketUser = {
+  id: string;
+  email: string;
+  role: string;
+  status: string;
 };
+
+type SocketData = {
+  user?: SocketUser;
+};
+
+type AnyEventsMap = Record<string, (...args: any[]) => void>;
+
+type AuthenticatedSocket = Socket<
+  AnyEventsMap,
+  AnyEventsMap,
+  AnyEventsMap,
+  SocketData
+>;
+
+function resolveSocketOrigins(): string | string[] {
+  const raw = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
+  const origins = raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  return origins.length <= 1
+    ? (origins[0] ?? 'http://localhost:3000')
+    : origins;
+}
 
 @Injectable()
 @WebSocketGateway({
   cors: {
-    origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
+    origin: resolveSocketOrigins(),
     credentials: true,
   },
 })
@@ -91,9 +112,8 @@ export class MessagesGateway {
   }
 
   async broadcastConversationUpdated(conversationId: string) {
-    const participantIds = await this.messagesService.listParticipantIds(
-      conversationId,
-    );
+    const participantIds =
+      await this.messagesService.listParticipantIds(conversationId);
 
     participantIds.forEach((participantId) => {
       this.server
@@ -102,7 +122,11 @@ export class MessagesGateway {
     });
   }
 
-  emitMessageDeletedForUser(userId: string, conversationId: string, messageId: string) {
+  emitMessageDeletedForUser(
+    userId: string,
+    conversationId: string,
+    messageId: string,
+  ) {
     this.server.to(this.userRoom(userId)).emit('message:deletedForMe', {
       conversationId,
       messageId,
@@ -110,10 +134,12 @@ export class MessagesGateway {
   }
 
   emitMessageRecalled(conversationId: string, messageId: string) {
-    this.server.to(this.conversationRoom(conversationId)).emit('message:recalled', {
-      conversationId,
-      messageId,
-    });
+    this.server
+      .to(this.conversationRoom(conversationId))
+      .emit('message:recalled', {
+        conversationId,
+        messageId,
+      });
   }
 
   private async authenticate(client: Socket) {
@@ -141,7 +167,8 @@ export class MessagesGateway {
   }
 
   private readHandshakeToken(client: Socket) {
-    const token = client.handshake.auth?.token;
+    const auth = client.handshake.auth as Record<string, unknown> | undefined;
+    const token = auth?.token;
     return typeof token === 'string' && token ? token : null;
   }
 

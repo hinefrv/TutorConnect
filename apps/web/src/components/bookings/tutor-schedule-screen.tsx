@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -304,6 +304,7 @@ export function TutorScheduleScreen() {
       return;
     }
 
+    let cancelled = false;
     const weekStarts = weekStartsBetween(range.start, range.end);
     Promise.all([
       getMyBookings(token),
@@ -311,6 +312,7 @@ export function TutorScheduleScreen() {
       ...weekStarts.map((weekStart) => getMyTutorAvailability(token, weekStart)),
     ])
       .then(([bookingItems, paymentItems, ...availabilityItems]) => {
+        if (cancelled) return;
         const slotMap = new Map<string, TutorAvailabilitySlot>();
         for (const availability of availabilityItems) {
           for (const slot of availability.slots) slotMap.set(slot.id, slot);
@@ -319,8 +321,17 @@ export function TutorScheduleScreen() {
         setPayments(toPaymentMap(paymentItems));
         setSlots(Array.from(slotMap.values()));
       })
-      .catch((requestError) => setError(requestError instanceof Error ? requestError.message : "Không thể tải lịch dạy."))
-      .finally(() => setLoading(false));
+      .catch((requestError) => {
+        if (cancelled) return;
+        setError(requestError instanceof Error ? requestError.message : "Không thể tải lịch dạy.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasMounted, range.end.getTime(), range.start.getTime()]);
 
@@ -409,7 +420,7 @@ export function TutorScheduleScreen() {
         </div>
       ) : null}
 
-      <div className="grid min-w-0 gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
+      <div className="grid min-w-0 gap-6 2xl:grid-cols-[340px_minmax(0,1fr)]">
         <aside className="min-w-0">
           <AvailabilityForm
             busy={availabilityBusy}
@@ -495,16 +506,16 @@ function AvailabilityForm({
   start: string;
 }) {
   return (
-    <Card className="sticky top-24" tone="subtle">
+    <Card className="2xl:sticky 2xl:top-24" tone="subtle">
       <CardHeader>
         <CardTitle>Thêm khung giờ trống</CardTitle>
         <CardDescription>Tạo lịch một lần hoặc lặp theo tuần/tháng. Lịch mới sẽ xuất hiện ngay trên calendar.</CardDescription>
       </CardHeader>
-      <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6 2xl:grid-cols-1">
         <Field label="Ngày dạy">
           <input className={fieldControlClasses} min={toLocalDateInputValue(new Date())} onChange={(event) => onDateChange(event.target.value)} type="date" value={date} />
         </Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:col-span-1 lg:col-span-2 2xl:col-span-1">
           <Field label="Bắt đầu">
             <input className={fieldControlClasses} onChange={(event) => onStartChange(event.target.value)} type="time" value={start} />
           </Field>
@@ -522,9 +533,11 @@ function AvailabilityForm({
         <Field label="Số lần">
           <input className={fieldControlClasses} disabled={repeat === "NONE"} max={24} min={1} onChange={(event) => onOccurrencesChange(Number(event.target.value) || 1)} type="number" value={repeat === "NONE" ? 1 : occurrences} />
         </Field>
-        <Button className="w-full" disabled={busy} isLoading={busy} leftIcon={<Icon name="add" />} onClick={onCreate}>
-          {repeat === "NONE" ? "Thêm lịch trống" : "Tạo lịch cố định"}
-        </Button>
+        <div className="flex items-end sm:col-span-2 lg:col-span-1 2xl:col-span-1">
+          <Button className="w-full whitespace-nowrap" disabled={busy} isLoading={busy} leftIcon={<Icon name="add" />} onClick={onCreate}>
+            {repeat === "NONE" ? "Thêm lịch trống" : "Tạo lịch cố định"}
+          </Button>
+        </div>
       </div>
     </Card>
   );
@@ -588,10 +601,10 @@ function CalendarToolbar({
 function MonthCalendar({ anchorDate, days, events, onSelect }: { anchorDate: Date; days: Date[]; events: CalendarEvent[]; onSelect: (event: CalendarEvent) => void }) {
   return (
     <div className="overflow-x-auto">
-      <div className="min-w-[940px]">
+      <div className="w-full min-w-[680px]">
         <div className="grid grid-cols-7 border-b border-[var(--outline-variant)] bg-[var(--surface-container-low)]">
           {weekdays.map((day) => (
-            <div className="px-3 py-3 text-xs font-black text-[var(--on-surface-variant)]" key={day}>
+            <div className="px-2.5 py-3 text-xs font-black text-[var(--on-surface-variant)]" key={day}>
               {day}
             </div>
           ))}
@@ -602,7 +615,7 @@ function MonthCalendar({ anchorDate, days, events, onSelect }: { anchorDate: Dat
             const muted = day.getMonth() !== anchorDate.getMonth();
             const today = isSameDay(day, new Date());
             return (
-              <div className={`min-h-[138px] border-b border-r border-[var(--outline-variant)] p-2 ${today ? "bg-[var(--primary-fixed)]/45" : muted ? "bg-[var(--surface-container-low)]/45" : "bg-white"}`} key={dateKey(day)}>
+              <div className={`min-h-[138px] min-w-0 border-b border-r border-[var(--outline-variant)] p-2 ${today ? "bg-[var(--primary-fixed)]/45" : muted ? "bg-[var(--surface-container-low)]/45" : "bg-white"}`} key={dateKey(day)}>
                 <div className="mb-2 flex justify-end">
                   <span className={`text-xs font-black tabular-nums ${today ? "text-[var(--primary)]" : muted ? "text-[var(--outline)]" : "text-[var(--on-surface-variant)]"}`}>{day.getDate()}</span>
                 </div>
@@ -621,42 +634,105 @@ function MonthCalendar({ anchorDate, days, events, onSelect }: { anchorDate: Dat
   );
 }
 
+type PositionedWeekEvent = {
+  displayEndHour: number;
+  displayStartHour: number;
+  event: CalendarEvent;
+  laneCount: number;
+  laneIndex: number;
+};
+
+function layoutDayEvents(dayEvents: CalendarEvent[], minHour: number): PositionedWeekEvent[] {
+  if (!dayEvents.length) return [];
+
+  const prepared = dayEvents
+    .map((event) => {
+      const startHour = event.startsAt.getHours() + event.startsAt.getMinutes() / 60;
+      const rawEnd = event.endsAt.getHours() + event.endsAt.getMinutes() / 60;
+      const endHour = rawEnd <= startHour && event.endsAt > event.startsAt ? hourEnd + 1 : rawEnd;
+      const displayStartHour = Math.max(minHour, startHour);
+      const displayEndHour = Math.min(hourEnd + 1, Math.max(displayStartHour + 0.5, endHour));
+      return { displayEndHour, displayStartHour, event };
+    })
+    .sort((a, b) => a.displayStartHour - b.displayStartHour || b.displayEndHour - a.displayEndHour);
+
+  const results: PositionedWeekEvent[] = [];
+  let cluster: typeof prepared = [];
+  let clusterMaxEnd = -Infinity;
+
+  function flushCluster(items: typeof prepared) {
+    if (!items.length) return;
+    const laneEnds: number[] = [];
+    const assigned = items.map((item) => {
+      let laneIndex = laneEnds.findIndex((end) => end <= item.displayStartHour + 0.001);
+      if (laneIndex === -1) {
+        laneIndex = laneEnds.length;
+        laneEnds.push(item.displayEndHour);
+      } else {
+        laneEnds[laneIndex] = item.displayEndHour;
+      }
+      return { ...item, laneIndex };
+    });
+
+    const laneCount = Math.max(1, laneEnds.length);
+    for (const item of assigned) {
+      results.push({ ...item, laneCount });
+    }
+  }
+
+  for (const item of prepared) {
+    if (cluster.length && item.displayStartHour >= clusterMaxEnd - 0.001) {
+      flushCluster(cluster);
+      cluster = [];
+      clusterMaxEnd = -Infinity;
+    }
+    cluster.push(item);
+    clusterMaxEnd = Math.max(clusterMaxEnd, item.displayEndHour);
+  }
+  flushCluster(cluster);
+
+  return results;
+}
+
 function WeekCalendar({ days, events, onSelect }: { days: Date[]; events: CalendarEvent[]; onSelect: (event: CalendarEvent) => void }) {
-  const hours = Array.from({ length: hourEnd - hourStart + 1 }, (_, index) => hourStart + index);
-  const timelineHeight = (hourEnd - hourStart + 1) * hourHeight;
+  const earliestEventHour = events.reduce((min, event) => Math.min(min, Math.floor(event.startsAt.getHours())), hourStart);
+  const effectiveHourStart = Math.max(0, Math.min(hourStart, earliestEventHour));
+  const hours = Array.from({ length: hourEnd - effectiveHourStart + 1 }, (_, index) => effectiveHourStart + index);
+  const timelineHeight = (hourEnd - effectiveHourStart + 1) * hourHeight;
 
   return (
     <div className="overflow-x-auto">
-      <div className="min-w-[1040px]">
-        <div className="grid grid-cols-[72px_repeat(7,minmax(0,1fr))] border-b border-[var(--outline-variant)] bg-[var(--surface-container-low)]">
+      <div className="w-full min-w-[720px]">
+        <div className="grid grid-cols-[56px_repeat(7,minmax(0,1fr))] border-b border-[var(--outline-variant)] bg-[var(--surface-container-low)]">
           <div />
           {days.map((day, index) => {
             const today = isSameDay(day, new Date());
             return (
-              <div className={`px-3 py-3 text-sm font-black ${today ? "bg-[var(--primary-fixed)]/55 text-[var(--primary)]" : "text-[var(--on-surface-variant)]"}`} key={dateKey(day)}>
+              <div className={`min-w-0 truncate px-2 py-3 text-center text-xs font-black sm:text-sm ${today ? "bg-[var(--primary-fixed)]/55 text-[var(--primary)]" : "text-[var(--on-surface-variant)]"}`} key={dateKey(day)}>
                 {weekdays[index]} <span className="tabular-nums">{day.getDate()}</span>
               </div>
             );
           })}
         </div>
-        <div className="relative grid grid-cols-[72px_repeat(7,minmax(0,1fr))]" style={{ minHeight: timelineHeight }}>
+        <div className="relative grid grid-cols-[56px_repeat(7,minmax(0,1fr))]" style={{ minHeight: timelineHeight }}>
           <div className="border-r border-[var(--outline-variant)] bg-white">
             {hours.map((hour) => (
-              <div className="border-b border-[var(--outline-variant)]/55 pr-2 pt-1 text-right text-xs font-bold tabular-nums text-[var(--on-surface-variant)]" key={hour} style={{ height: hourHeight }}>
+              <div className="border-b border-[var(--outline-variant)]/55 pr-1.5 pt-1 text-right text-[11px] font-bold tabular-nums text-[var(--on-surface-variant)]" key={hour} style={{ height: hourHeight }}>
                 {String(hour).padStart(2, "0")}:00
               </div>
             ))}
           </div>
           {days.map((day) => {
             const dayEvents = events.filter((event) => isSameDay(event.startsAt, day));
+            const positionedEvents = layoutDayEvents(dayEvents, effectiveHourStart);
             const today = isSameDay(day, new Date());
             return (
-              <div className={`relative border-r border-[var(--outline-variant)] ${today ? "bg-[var(--primary-fixed)]/35" : "bg-white"}`} key={dateKey(day)}>
+              <div className={`relative min-w-0 border-r border-[var(--outline-variant)] ${today ? "bg-[var(--primary-fixed)]/35" : "bg-white"}`} key={dateKey(day)}>
                 {hours.map((hour) => (
                   <div className="border-b border-[var(--outline-variant)]/45" key={hour} style={{ height: hourHeight }} />
                 ))}
-                {dayEvents.map((event) => (
-                  <WeekEventBlock event={event} key={event.id} onSelect={onSelect} />
+                {positionedEvents.map((positioned) => (
+                  <WeekEventBlock effectiveHourStart={effectiveHourStart} key={positioned.event.id} onSelect={onSelect} positioned={positioned} />
                 ))}
               </div>
             );
@@ -667,24 +743,42 @@ function WeekCalendar({ days, events, onSelect }: { days: Date[]; events: Calend
   );
 }
 
-function WeekEventBlock({ event, onSelect }: { event: CalendarEvent; onSelect: (event: CalendarEvent) => void }) {
-  const startHour = event.startsAt.getHours() + event.startsAt.getMinutes() / 60;
-  const endHour = event.endsAt.getHours() + event.endsAt.getMinutes() / 60;
-  const displayStartHour = Math.max(hourStart, startHour);
-  const displayEndHour = Math.min(hourEnd + 1, Math.max(displayStartHour + 0.25, endHour));
-  const top = Math.max(0, (displayStartHour - hourStart) * hourHeight);
-  const height = Math.max(44, (displayEndHour - displayStartHour) * hourHeight);
+function WeekEventBlock({
+  effectiveHourStart,
+  onSelect,
+  positioned,
+}: {
+  effectiveHourStart: number;
+  onSelect: (event: CalendarEvent) => void;
+  positioned: PositionedWeekEvent;
+}) {
+  const { displayEndHour, displayStartHour, event, laneCount, laneIndex } = positioned;
+  const top = Math.max(0, (displayStartHour - effectiveHourStart) * hourHeight + 1);
+  const height = Math.max(28, (displayEndHour - displayStartHour) * hourHeight - 2);
+  const left = `calc(${(laneIndex / laneCount) * 100}% + 3px)`;
+  const width = `calc(${100 / laneCount}% - 6px)`;
+  const isVeryCompact = height < 52;
+  const isCompact = height < 88;
 
   return (
     <button
-      className={`absolute left-2 right-2 z-10 overflow-hidden rounded-[var(--radius-md)] border p-2 text-left shadow-[var(--shadow-panel)] transition hover:brightness-95 focus-visible:shadow-[var(--focus-ring)] ${eventClasses(event)}`}
+      className={`absolute z-10 overflow-hidden rounded-[var(--radius-md)] border text-left shadow-[var(--shadow-panel)] transition hover:z-20 hover:brightness-95 focus-visible:z-20 focus-visible:shadow-[var(--focus-ring)] ${isVeryCompact ? "px-1.5 py-0.5" : isCompact ? "px-2 py-1" : "p-2"} ${eventClasses(event)}`}
       onClick={() => onSelect(event)}
-      style={{ height, top }}
+      style={{ height, left, top, width }}
+      title={`${formatTimeRange(event.startsAt, event.endsAt)} · ${event.title} · ${event.subtitle}`}
       type="button"
     >
-      <span className="block text-[11px] font-black tabular-nums">{formatTimeRange(event.startsAt, event.endsAt)}</span>
-      <span className="tc-text-safe mt-1 block text-xs font-black">{event.title}</span>
-      <span className="tc-text-safe mt-1 block text-[11px] font-semibold opacity-85">{event.subtitle}</span>
+      {isVeryCompact ? (
+        <span className="block truncate text-[11px] font-black leading-tight tabular-nums">
+          {formatTime(event.startsAt)} {event.title}
+        </span>
+      ) : (
+        <>
+          <span className="block truncate text-[11px] font-black leading-tight tabular-nums">{formatTimeRange(event.startsAt, event.endsAt)}</span>
+          <span className={`mt-0.5 block text-xs font-black leading-snug ${isCompact ? "truncate" : "line-clamp-2 tc-text-safe"}`}>{event.title}</span>
+          {!isCompact ? <span className="mt-0.5 block truncate text-[11px] font-semibold leading-snug opacity-85">{event.subtitle}</span> : null}
+        </>
+      )}
     </button>
   );
 }
@@ -712,9 +806,14 @@ function AgendaList({ days, events, onSelect }: { days: Date[]; events: Calendar
 
 function EventChip({ compact = false, event, onSelect }: { compact?: boolean; event: CalendarEvent; onSelect: (event: CalendarEvent) => void }) {
   return (
-    <button className={`w-full rounded-[var(--radius-md)] border px-2 py-1.5 text-left transition hover:brightness-95 focus-visible:shadow-[var(--focus-ring)] ${eventClasses(event)}`} onClick={() => onSelect(event)} type="button">
-      <span className="block text-[11px] font-black tabular-nums">{formatTimeRange(event.startsAt, event.endsAt)}</span>
-      <span className={`tc-text-safe block font-black ${compact ? "text-xs" : "text-sm"}`}>{event.title}</span>
+    <button
+      className={`w-full min-w-0 overflow-hidden rounded-[var(--radius-md)] border px-2 py-1.5 text-left transition hover:brightness-95 focus-visible:shadow-[var(--focus-ring)] ${eventClasses(event)}`}
+      onClick={() => onSelect(event)}
+      title={`${formatTimeRange(event.startsAt, event.endsAt)} · ${event.title}`}
+      type="button"
+    >
+      <span className="block truncate text-[11px] font-black tabular-nums">{formatTimeRange(event.startsAt, event.endsAt)}</span>
+      <span className={`block font-black ${compact ? "line-clamp-2 tc-text-safe text-xs" : "tc-text-safe text-sm"}`}>{event.title}</span>
       {!compact ? <span className="tc-text-safe mt-0.5 block text-xs font-semibold opacity-85">{event.subtitle}</span> : null}
     </button>
   );

@@ -1,0 +1,86 @@
+name: Deploy to OPPO F11 Server
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify before deploy
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/tutor_booking?schema=public
+      NEXT_PUBLIC_API_URL: https://suachua.cv/api/v1
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm --workspace apps/api run prisma:generate
+      - run: npm --workspace apps/api run lint
+      - run: npm --workspace apps/web run lint
+      - run: npm --workspace apps/api run test
+      - run: npm --workspace apps/api run build
+      - run: npm --workspace apps/web run build
+
+  deploy:
+    name: Deploy via SSH to OPPO F11
+    needs: verify
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Check deploy secrets
+        id: check_secrets
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_USER" ] || [ -z "$DEPLOY_SSH_KEY" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping SSH deploy: DEPLOY_HOST, DEPLOY_USER, or DEPLOY_SSH_KEY secret is not configured yet."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install cloudflared (when using Cloudflare SSH Tunnel)
+        if: steps.check_secrets.outputs.configured == 'true' && vars.USE_CLOUDFLARED_SSH == 'true'
+        run: |
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared
+          chmod +x /usr/local/bin/cloudflared
+
+      - name: Deploy on OPPO F11
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          USE_CLOUDFLARED_SSH: ${{ vars.USE_CLOUDFLARED_SSH }}
+          DEPLOY_BRANCH: main
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+
+          PORT="${DEPLOY_PORT:-8022}"
+          TARGET_PATH="${DEPLOY_PATH:-~/TutorConnect}"
+          SSH_OPTS=(-i ~/.ssh/id_deploy -p "$PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30)
+
+          if [ "$USE_CLOUDFLARED_SSH" = "true" ]; then
+            SSH_OPTS+=(-o "ProxyCommand=cloudflared access ssh --hostname %h")
+          fi
+
+          ssh "${SSH_OPTS[@]}" "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "export DEPLOY_BRANCH='$DEPLOY_BRANCH'; if [ -x \"\$HOME/deploy-tutorconnect.sh\" ]; then bash \"\$HOME/deploy-tutorconnect.sh\"; else cd $TARGET_PATH && bash scripts/deploy-phone.sh; fi"

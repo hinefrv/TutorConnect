@@ -8,6 +8,19 @@ import { Button, Card, CardDescription, CardHeader, CardTitle, ConfirmDialog, Fe
 import { getAccessToken } from "@/lib/auth-storage";
 import { approveTutor, getAdminTutor, rejectTutor, type TutorProfile, type TutorVerificationStatus } from "@/lib/tutor-api";
 
+const API_ASSET_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1").replace(/\/api\/v1\/?$/, "");
+
+function resolveDocumentUrl(filePath?: string | null) {
+  if (!filePath) return "#";
+  if (/^https?:\/\//.test(filePath)) return filePath;
+  if (filePath.startsWith("/uploads/")) return `${API_ASSET_ORIGIN}${filePath}`;
+  if (filePath.startsWith("uploads/")) return `${API_ASSET_ORIGIN}/${filePath}`;
+  if (filePath.startsWith("seed/") || filePath.startsWith("/seed/")) {
+    return `${API_ASSET_ORIGIN}/uploads/${filePath.replace(/^\/+/, "")}`;
+  }
+  return filePath;
+}
+
 const statusLabels: Record<TutorVerificationStatus, string> = {
   APPROVED: "Đã duyệt",
   DRAFT: "Bản nháp",
@@ -160,7 +173,7 @@ export function AdminTutorDetailScreen({ initialStatus, tutorId }: { initialStat
                           </div>
                           <StatusBadge dot={false} tone="neutral">{document.status}</StatusBadge>
                         </div>
-                        <a className="mt-4 inline-flex min-h-11 items-center gap-1 rounded-[var(--radius-md)] border border-[var(--primary)] px-3 py-2 text-sm font-bold text-[var(--primary)] hover:bg-[var(--surface-container-low)]" href={document.filePath} rel="noreferrer" target="_blank">
+                        <a className="mt-4 inline-flex min-h-11 items-center gap-1 rounded-[var(--radius-md)] border border-[var(--primary)] px-3 py-2 text-sm font-bold text-[var(--primary)] hover:bg-[var(--surface-container-low)]" href={resolveDocumentUrl(document.filePath)} rel="noreferrer" target="_blank">
                           <Icon name="visibility" />
                           Xem file
                         </a>

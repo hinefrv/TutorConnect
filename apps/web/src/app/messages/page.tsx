@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io, Socket } from "socket.io-client";
 import { RoleDashboardShell } from "@/components/layouts/role-dashboard-shell";
 import { Avatar, Button, Card, CardDescription, CardHeader, CardTitle, Dialog, FeedbackState, Icon, Skeleton, StatusBadge } from "@/components/ui";
@@ -160,6 +160,22 @@ export default function MessagesPage() {
       .finally(() => setIsLoadingConversations(false));
   }, [hasMounted, router]);
 
+  const refreshConversations = useCallback(async (token: string) => {
+    try {
+      const items = await getConversations(token);
+      setConversations(items);
+    } catch (requestError) {
+      const message = requestError instanceof Error ? requestError.message : "Không thể đồng bộ hội thoại.";
+      if (message === "Unauthorized") {
+        clearTokens();
+        setUser(null);
+        router.replace("/auth/login");
+        return;
+      }
+      setError(message);
+    }
+  }, [router]);
+
   useEffect(() => {
     if (!hasMounted) return;
     const token = getAccessToken();
@@ -192,7 +208,7 @@ export default function MessagesPage() {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [hasMounted]);
+  }, [hasMounted, refreshConversations]);
 
   useEffect(() => {
     if (!hasMounted) return;
@@ -226,22 +242,6 @@ export default function MessagesPage() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, selectedId]);
-
-  async function refreshConversations(token: string) {
-    try {
-      const items = await getConversations(token);
-      setConversations(items);
-    } catch (requestError) {
-      const message = requestError instanceof Error ? requestError.message : "Không thể đồng bộ hội thoại.";
-      if (message === "Unauthorized") {
-        clearTokens();
-        setUser(null);
-        router.replace("/auth/login");
-        return;
-      }
-      setError(message);
-    }
-  }
 
   function selectConversation(id: string) {
     setSelectedId(id);

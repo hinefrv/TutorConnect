@@ -1,8 +1,12 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
 import { ConflictException, ForbiddenException } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
+import type { JwtService } from '@nestjs/jwt';
 import { UserRole, UserStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { createHash } from 'crypto';
+import type { EmailService } from '../email/email.service';
+import type { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
@@ -72,10 +76,10 @@ function createService() {
     jwtService,
     prisma,
     service: new AuthService(
-      prisma as any,
-      jwtService as any,
-      configService as any,
-      emailService as any,
+      prisma as unknown as PrismaService,
+      jwtService as unknown as JwtService,
+      configService as unknown as ConfigService,
+      emailService as unknown as EmailService,
     ),
   };
 }
@@ -313,7 +317,7 @@ describe('AuthService', () => {
 
   it('blocks suspended users in JwtStrategy.validate', async () => {
     const strategy = new JwtStrategy(
-      { get: jest.fn() } as any,
+      { get: jest.fn() } as unknown as ConfigService,
       {
         user: {
           findFirst: jest.fn().mockResolvedValue({
@@ -323,7 +327,7 @@ describe('AuthService', () => {
             status: UserStatus.SUSPENDED,
           }),
         },
-      } as any,
+      } as unknown as PrismaService,
     );
 
     await expect(
