@@ -1,0 +1,16 @@
+# Same-origin reverse proxy for TutorConnect behind Cloudflare Tunnel.
+# Point Cloudflare Tunnel public hostname (https://suachua.cv) -> http://127.0.0.1:8080
+:8080 {
+  encode zstd gzip
+
+  # NestJS REST API, uploaded files (KYC/avatars), and Socket.IO WebSockets
+  @backend path /api/* /uploads/* /socket.io/*
+  handle @backend {
+    reverse_proxy 127.0.0.1:3001
+  }
+
+  # Next.js frontend
+  handle {
+    reverse_proxy 127.0.0.1:3000
+  }
+}

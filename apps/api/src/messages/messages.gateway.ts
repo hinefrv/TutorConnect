@@ -33,10 +33,22 @@ type AuthenticatedSocket = Socket<
   SocketData
 >;
 
+function resolveSocketOrigins(): string | string[] {
+  const raw = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
+  const origins = raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  return origins.length <= 1
+    ? (origins[0] ?? 'http://localhost:3000')
+    : origins;
+}
+
 @Injectable()
 @WebSocketGateway({
   cors: {
-    origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000',
+    origin: resolveSocketOrigins(),
     credentials: true,
   },
 })
