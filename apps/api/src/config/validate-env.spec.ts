@@ -10,6 +10,12 @@ describe('validateEnv', () => {
       JWT_ACCESS_SECRET: 'a-secure-access-secret',
       JWT_REFRESH_SECRET: 'a-secure-refresh-secret',
     };
+    delete process.env.NODE_ENV;
+    delete process.env.EMAIL_DEV_MODE;
+    delete process.env.RESEND_API_KEY;
+    delete process.env.EMAIL_FROM;
+    delete process.env.ADMIN_PASSWORD;
+    delete process.env.REDIS_URL;
   });
 
   afterAll(() => {
