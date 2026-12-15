@@ -882,7 +882,7 @@ function PaymentSummary({
   sessionFee: number;
 }) {
   return (
-    <Card className="lg:sticky lg:top-6">
+    <Card>
       <CardHeader>
         <div>
           <CardTitle className="flex items-center gap-2">

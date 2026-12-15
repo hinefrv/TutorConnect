@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, UserRole } from '@prisma/client';
+import { NotificationType, Prisma, UserRole } from '@prisma/client';
 import { AuthenticatedUser } from '../auth/types/auth.types';
 import {
   ATTACHMENT_MAX_FILES,
@@ -12,6 +12,7 @@ import {
   saveUploadFile,
 } from '../common/file-storage';
 import { storedFilePath } from '../common/stored-files';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 const conversationInclude = {
@@ -59,7 +60,10 @@ type ConversationBooking = {
 
 @Injectable()
 export class MessagesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   async ensureConversation(user: AuthenticatedUser, bookingId: string) {
     const booking = await this.prisma.booking.findFirst({
@@ -185,6 +189,16 @@ export class MessagesService {
       },
     });
 
+    await this.prisma.notification.updateMany({
+      where: {
+        userId: user.id,
+        type: NotificationType.MESSAGE_RECEIVED,
+        actionUrl: `/messages?conversationId=${conversationId}`,
+        readAt: null,
+      },
+      data: { readAt: new Date() },
+    });
+
     return messages.map((message) => this.serializeMessage(message, user.id));
   }
 
@@ -263,6 +277,31 @@ export class MessagesService {
         where: { conversationId },
         data: { hiddenAt: null },
       });
+
+      const recipients = await tx.conversationParticipant.findMany({
+        where: {
+          conversationId,
+          userId: { not: user.id },
+        },
+        select: { userId: true },
+      });
+
+      const preview = content
+        ? content.length > 140
+          ? `${content.slice(0, 137)}...`
+          : content
+        : `Đã gửi ${attachments.length} tệp đính kèm.`;
+
+      await this.notifications.createMany(
+        tx,
+        recipients.map((recipient) => ({
+          userId: recipient.userId,
+          type: NotificationType.MESSAGE_RECEIVED,
+          title: `Tin nhắn mới từ ${saved.sender.fullName}`,
+          body: preview,
+          actionUrl: `/messages?conversationId=${conversationId}`,
+        })),
+      );
 
       return saved;
     });

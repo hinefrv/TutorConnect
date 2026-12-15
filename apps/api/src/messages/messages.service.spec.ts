@@ -1,6 +1,13 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
-import { UserRole } from '@prisma/client';
+import { NotificationType, UserRole } from '@prisma/client';
 import { MessagesService } from './messages.service';
+
+function createNotificationsMock() {
+  return {
+    create: jest.fn(),
+    createMany: jest.fn(),
+  };
+}
 
 const student = {
   id: 'student-1',
@@ -65,7 +72,10 @@ describe('MessagesService', () => {
       },
       conversationParticipant: { updateMany: jest.fn() },
     };
-    const service = new MessagesService(prisma as any);
+    const service = new MessagesService(
+      prisma as any,
+      createNotificationsMock() as any,
+    );
 
     const result = await service.ensureConversation(student as any, booking.id);
 
@@ -109,7 +119,10 @@ describe('MessagesService', () => {
         }),
       },
     };
-    const service = new MessagesService(prisma as any);
+    const service = new MessagesService(
+      prisma as any,
+      createNotificationsMock() as any,
+    );
 
     const result = await service.listConversations(student as any);
 
@@ -143,7 +156,10 @@ describe('MessagesService', () => {
         callback(tx),
       ),
     };
-    const service = new MessagesService(prisma as any);
+    const service = new MessagesService(
+      prisma as any,
+      createNotificationsMock() as any,
+    );
 
     const result = await service.hideConversation(
       student as any,
@@ -188,5 +204,54 @@ describe('MessagesService', () => {
         deletedAt: expect.any(Date) as Date,
       },
     });
+  });
+
+  it('creates a MESSAGE_RECEIVED notification for the recipient when sending a message', async () => {
+    const notifications = createNotificationsMock();
+    const tx = {
+      message: {
+        create: jest.fn().mockResolvedValue({
+          id: 'message-10',
+          body: 'Chao em, toi nay hoc nhe',
+          senderId: student.id,
+          sender: { id: student.id, fullName: 'Nguyen Anh Khoa' },
+          attachments: [],
+          createdAt: new Date('2026-06-03T03:00:00.000Z'),
+        }),
+      },
+      conversation: { update: jest.fn().mockResolvedValue({}) },
+      conversationParticipant: {
+        updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+        findMany: jest.fn().mockResolvedValue([{ userId: tutorUser.id }]),
+      },
+    };
+    const prisma = {
+      conversationParticipant: {
+        findUnique: jest.fn().mockResolvedValue({
+          conversationId: 'conversation-1',
+          userId: student.id,
+        }),
+      },
+      $transaction: jest.fn((callback: (client: typeof tx) => unknown) =>
+        callback(tx),
+      ),
+    };
+    const service = new MessagesService(prisma as any, notifications as any);
+
+    await service.sendMessage(
+      student as any,
+      'conversation-1',
+      'Chao em, toi nay hoc nhe',
+    );
+
+    expect(notifications.createMany).toHaveBeenCalledWith(tx, [
+      {
+        userId: tutorUser.id,
+        type: NotificationType.MESSAGE_RECEIVED,
+        title: 'Tin nhắn mới từ Nguyen Anh Khoa',
+        body: 'Chao em, toi nay hoc nhe',
+        actionUrl: '/messages?conversationId=conversation-1',
+      },
+    ]);
   });
 });

@@ -582,6 +582,7 @@ enum NotificationType {
   LESSON_REPORT_DRAFT
   FAMILY_UPDATE
   PROGRAM_UPDATE
+  MESSAGE_RECEIVED
 }
 
 enum AccessLevel {

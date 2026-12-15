@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useState } from "react";
+import { io } from "socket.io-client";
 import { BrandLogo } from "@/components/brand-logo";
 import { Avatar, Badge, Button, Icon } from "@/components/ui";
 import { getCurrentUser, type PublicUser } from "@/lib/api";
-import { clearTokens, getAccessToken } from "@/lib/auth-storage";
+import { clearTokens, getAccessToken, isCookieSessionToken } from "@/lib/auth-storage";
+import { API_ORIGIN } from "@/lib/config";
 import { getLearningMe, type LearningMe } from "@/lib/learning-api";
 import { visibleNav, type DashboardRole, type DashboardSection, type NavItem } from "@/lib/workspace-nav";
 import { useSelectedLearner } from "@/lib/selected-learner";
@@ -117,6 +119,35 @@ export function RoleDashboardShell({
     window.addEventListener("account:updated", handleAccountUpdated);
     return () => window.removeEventListener("account:updated", handleAccountUpdated);
   }, []);
+
+  useEffect(() => {
+    if (!authChecked) return;
+    const token = getAccessToken();
+    if (!token) return;
+
+    const syncNotifications = () => {
+      const activeToken = getAccessToken();
+      if (!activeToken) return;
+      getMyNotifications(activeToken)
+        .then((result) => {
+          setUnreadNotifications(result.unreadCount);
+          setNotifications(result.items);
+        })
+        .catch(() => undefined);
+    };
+
+    const socket = io(API_ORIGIN, {
+      auth: isCookieSessionToken(token) ? undefined : { token },
+      withCredentials: true,
+    });
+    socket.on("conversation:updated", syncNotifications);
+    window.addEventListener("focus", syncNotifications);
+
+    return () => {
+      socket.disconnect();
+      window.removeEventListener("focus", syncNotifications);
+    };
+  }, [authChecked]);
 
   const displayName = useMemo(() => {
     if (role === "tutor") return profile?.fullName || user?.fullName || labels.defaultName;
