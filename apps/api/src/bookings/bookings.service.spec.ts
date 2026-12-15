@@ -527,9 +527,10 @@ describe('BookingsService', () => {
       ...lifecycleMocks(),
       availabilitySlot: { findUnique: jest.fn().mockResolvedValue(slot) },
       booking: {
-        findFirst: jest
-          .fn()
-          .mockResolvedValue({ id: 'existing-tutor-1', studentId: 'other-student' }),
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'existing-tutor-1',
+          studentId: 'other-student',
+        }),
       },
     };
     const service = new BookingsService(

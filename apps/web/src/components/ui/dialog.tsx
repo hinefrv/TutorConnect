@@ -19,6 +19,10 @@ const focusableSelector = [
   "[contenteditable='true']",
 ].join(",");
 
+// Ref-count body scroll locks so nested dialogs (e.g. ConfirmDialog inside Dialog) never leave overflow="hidden" stuck.
+let lockedDialogCount = 0;
+let savedBodyOverflow = "";
+
 export function Dialog({
   children,
   className = "",
@@ -51,8 +55,11 @@ export function Dialog({
     if (!open) return;
 
     previouslyFocusedRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    if (lockedDialogCount === 0) {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    lockedDialogCount += 1;
 
     const frame = window.requestAnimationFrame(() => {
       const panel = panelRef.current;
@@ -69,7 +76,10 @@ export function Dialog({
 
     return () => {
       window.cancelAnimationFrame(frame);
-      document.body.style.overflow = previousOverflow;
+      lockedDialogCount = Math.max(0, lockedDialogCount - 1);
+      if (lockedDialogCount === 0) {
+        document.body.style.overflow = savedBodyOverflow;
+      }
       previouslyFocusedRef.current?.focus({ preventScroll: true });
       previouslyFocusedRef.current = null;
     };
