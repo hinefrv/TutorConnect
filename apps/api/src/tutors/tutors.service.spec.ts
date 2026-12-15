@@ -493,4 +493,38 @@ describe('TutorsService (Mục 2)', () => {
     expect(pdfBuffer.subarray(0, 8).toString('utf8')).toBe('%PDF-1.4');
     expect(pdfBuffer.toString('utf8')).toContain('%%EOF');
   });
+
+  it('locks tutor calendar in transaction and rejects overlapping availability slots', async () => {
+    const day = Date.now() + 86_400_000;
+    const tx = {
+      $executeRaw: jest.fn(),
+      tutorProfile: {
+        upsert: jest.fn().mockResolvedValue({ id: 'tutor-profile-1' }),
+      },
+      availabilitySlot: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'slot-7-to-9' }),
+        create: jest.fn(),
+      },
+      booking: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((callback) => callback(tx)),
+    };
+    const service = new TutorsService(
+      prisma as any,
+      notificationsMock() as any,
+    );
+
+    await expect(
+      service.createAvailabilitySlot(tutorUser as any, {
+        startsAt: new Date(day + 3_600_000).toISOString(),
+        endsAt: new Date(day + 3 * 3_600_000).toISOString(),
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(tx.availabilitySlot.create).not.toHaveBeenCalled();
+  });
 });

@@ -105,6 +105,7 @@ export default function MessagesPage() {
   const router = useRouter();
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const socketRef = useRef<Socket | null>(null);
+  const userIdRef = useRef<string | null>(null);
   const [user, setUser] = useState<PublicUser | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -124,6 +125,10 @@ export default function MessagesPage() {
     () => conversations.find((conversation) => conversation.id === selectedId) || null,
     [conversations, selectedId],
   );
+
+  useEffect(() => {
+    userIdRef.current = user?.id ?? null;
+  }, [user]);
 
   const filteredConversations = useMemo(() => {
     const matchesQuery = createSearchMatcher(query);
@@ -149,6 +154,7 @@ export default function MessagesPage() {
 
     Promise.all([getCurrentUser(token), getConversations(token)])
       .then(([current, items]) => {
+        userIdRef.current = current.user.id;
         setUser(current.user);
         setConversations(items);
         setSelectedId(requestedConversationId || items[0]?.id || null);
@@ -190,7 +196,9 @@ export default function MessagesPage() {
     socket.on("disconnect", () => setSocketConnected(false));
     socket.on("connect_error", () => setSocketConnected(false));
     socket.on("message:new", (message: Message) => {
-      setMessages((current) => upsertMessage(current, message));
+      const viewerId = userIdRef.current;
+      const normalized = viewerId ? { ...message, mine: message.sender.id === viewerId } : message;
+      setMessages((current) => upsertMessage(current, normalized));
     });
     socket.on("message:recalled", (payload: { messageId: string }) => {
       setMessages((current) => current.filter((message) => message.id !== payload.messageId));
@@ -365,7 +373,7 @@ export default function MessagesPage() {
 
   return (
     <RoleDashboardShell active="messages" role={user?.role === "TUTOR" ? "tutor" : "student"}>
-      <main className="h-[calc(100dvh-64px)] overflow-hidden bg-[var(--surface)] text-[var(--on-surface)]">
+      <div className="h-[calc(100dvh-64px-76px-env(safe-area-inset-bottom))] overflow-hidden bg-[var(--surface)] text-[var(--on-surface)] lg:h-[calc(100dvh-64px)]">
         <div className="grid h-full w-full grid-cols-1 overflow-hidden bg-white md:grid-cols-[320px_minmax(0,1fr)] md:border-b md:border-[var(--outline-variant)] xl:grid-cols-[320px_minmax(420px,1fr)_280px] 2xl:grid-cols-[340px_minmax(520px,1fr)_300px]">
           <ConversationList
             conversations={filteredConversations}
@@ -382,6 +390,7 @@ export default function MessagesPage() {
           <ChatThread
             actionBusyId={actionBusyId}
             body={body}
+            currentUserId={user?.id ?? null}
             error={error}
             isSending={isSending}
             messageGroups={messageGroups}
@@ -409,7 +418,7 @@ export default function MessagesPage() {
           onConfirm={confirmPendingAction}
           pending={pendingDialog}
         />
-      </main>
+      </div>
     </RoleDashboardShell>
   );
 }
@@ -548,6 +557,7 @@ function ConversationButton({ conversation, active, onClick }: { conversation: C
 function ChatThread({
   actionBusyId,
   body,
+  currentUserId,
   error,
   isSending,
   messageGroups,
@@ -567,6 +577,7 @@ function ChatThread({
 }: {
   actionBusyId: string;
   body: string;
+  currentUserId: string | null;
   error: string;
   isSending: boolean;
   messageGroups: Array<{ date: string; items: Message[] }>;
@@ -622,6 +633,7 @@ function ChatThread({
                   {group.items.map((message) => (
                     <MessageBubble
                       actionBusy={actionBusyId === message.id}
+                      currentUserId={currentUserId}
                       key={message.id}
                       message={message}
                       onDelete={() => onDelete(message)}
@@ -680,20 +692,23 @@ function BookingLink({ conversation }: { conversation: Conversation }) {
 
 function MessageBubble({
   actionBusy,
+  currentUserId,
   message,
   onDelete,
   onRecall,
   participantName,
 }: {
   actionBusy: boolean;
+  currentUserId: string | null;
   message: Message;
   onDelete: () => void;
   onRecall: () => void;
   participantName: string;
 }) {
-  const senderName = message.mine ? "Bạn" : participantName;
+  const isMine = currentUserId ? message.sender.id === currentUserId : message.mine;
+  const senderName = isMine ? "Bạn" : participantName;
 
-  if (message.mine) {
+  if (isMine) {
     return (
       <div className="flex w-full justify-end">
         <div className="flex max-w-[86%] flex-col items-end gap-1 sm:max-w-[74%]">

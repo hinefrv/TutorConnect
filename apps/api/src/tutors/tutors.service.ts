@@ -41,6 +41,7 @@ import {
 } from '../common/search-text';
 import { assertContentMatchesMime } from '../common/file-storage';
 import { resolveUploadsRoot } from '../common/kyc-document-file';
+import { lockKey } from '../programs/program-policy';
 
 const tutorProfileInclude = {
   user: true,
@@ -336,13 +337,6 @@ export class TutorsService {
       throw new BadRequestException('occurrences must be between 1 and 24');
     }
 
-    const profile = await this.prisma.tutorProfile.upsert({
-      where: { userId: user.id },
-      create: { userId: user.id },
-      update: {},
-      select: { id: true },
-    });
-
     const slotsToCreate = Array.from({ length: occurrences }, (_, index) => {
       const slotStart = this.shiftAvailabilityDate(startsAt, repeat, index);
       const slotEnd = this.shiftAvailabilityDate(endsAt, repeat, index);
@@ -350,35 +344,63 @@ export class TutorsService {
       return { startsAt: slotStart, endsAt: slotEnd };
     });
 
-    const overlapping = await this.prisma.availabilitySlot.findFirst({
-      where: {
-        tutorProfileId: profile.id,
-        deletedAt: null,
-        OR: slotsToCreate.map((slot) => ({
-          startsAt: { lt: slot.endsAt },
-          endsAt: { gt: slot.startsAt },
-        })),
-      },
-      select: { id: true },
-    });
+    const created = await this.prisma.$transaction(async (tx) => {
+      const profile = await tx.tutorProfile.upsert({
+        where: { userId: user.id },
+        create: { userId: user.id },
+        update: {},
+        select: { id: true },
+      });
 
-    if (overlapping) {
-      throw new BadRequestException(
-        'Khung giờ này bị trùng với lịch rảnh đã có. Vui lòng chọn thời gian khác.',
-      );
-    }
+      await lockKey(tx, `tutor:${profile.id}`);
 
-    const created = await this.prisma.$transaction(
-      slotsToCreate.map((slot) =>
-        this.prisma.availabilitySlot.create({
-          data: {
+      const overlapOr = slotsToCreate.map((slot) => ({
+        startsAt: { lt: slot.endsAt },
+        endsAt: { gt: slot.startsAt },
+      }));
+
+      const [overlappingSlot, overlappingBooking] = await Promise.all([
+        tx.availabilitySlot.findFirst({
+          where: {
             tutorProfileId: profile.id,
-            startsAt: slot.startsAt,
-            endsAt: slot.endsAt,
+            deletedAt: null,
+            OR: overlapOr,
           },
+          select: { id: true },
         }),
-      ),
-    );
+        tx.booking.findFirst({
+          where: {
+            tutorProfileId: profile.id,
+            deletedAt: null,
+            status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED] },
+            OR: overlapOr,
+          },
+          select: { id: true },
+        }),
+      ]);
+
+      if (overlappingSlot || overlappingBooking) {
+        throw new BadRequestException(
+          'Khung giờ này bị trùng với lịch rảnh hoặc lịch dạy đã có. Vui lòng chọn thời gian khác.',
+        );
+      }
+
+      const rows: Array<
+        Awaited<ReturnType<typeof tx.availabilitySlot.create>>
+      > = [];
+      for (const slot of slotsToCreate) {
+        rows.push(
+          await tx.availabilitySlot.create({
+            data: {
+              tutorProfileId: profile.id,
+              startsAt: slot.startsAt,
+              endsAt: slot.endsAt,
+            },
+          }),
+        );
+      }
+      return rows;
+    });
 
     return {
       slots: created.map((slot) => this.serializeAvailabilitySlot(slot)),

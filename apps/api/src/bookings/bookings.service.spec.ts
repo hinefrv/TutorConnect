@@ -500,6 +500,49 @@ describe('BookingsService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('blocks booking when tutor already has an overlapping booking', async () => {
+    const slot = {
+      id: 'slot-overlap-tutor',
+      tutorProfileId: 'tutor-profile-1',
+      startsAt: new Date(Date.now() + 86_400_000),
+      endsAt: new Date(Date.now() + 90_000_000),
+      isBooked: false,
+      deletedAt: null,
+      tutorProfile: {
+        id: 'tutor-profile-1',
+        userId: tutor.id,
+        hourlyRate: new Prisma.Decimal(200000),
+        teachingMode: TeachingMode.ONLINE,
+        verificationStatus: TutorVerificationStatus.APPROVED,
+        deletedAt: null,
+        user: {
+          id: tutor.id,
+          fullName: 'Tutor',
+          status: UserStatus.ACTIVE,
+          deletedAt: null,
+        },
+      },
+    };
+    const tx = {
+      ...lifecycleMocks(),
+      availabilitySlot: { findUnique: jest.fn().mockResolvedValue(slot) },
+      booking: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ id: 'existing-tutor-1', studentId: 'other-student' }),
+      },
+    };
+    const service = new BookingsService(
+      { $transaction: jest.fn((callback) => callback(tx)) } as any,
+      createNotificationsMock() as any,
+    );
+
+    await expect(
+      service.create(student as any, { availabilitySlotId: slot.id }),
+    ).rejects.toThrow('tutor already has another booking during this time slot');
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(2);
+  });
+
   it('blocks student from cancelling a booking after it has started', async () => {
     const booking = createBooking({
       status: BookingStatus.CONFIRMED,

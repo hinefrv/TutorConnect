@@ -110,22 +110,28 @@ export class BookingsService {
           throw new BadRequestException('tutor does not teach this subject');
         }
 
-        // Also taken when a course is bought, so the two cannot overlap.
+        // Serialize tutor and learner calendars in canonical order so neither can double-book.
+        await lockKey(tx, `tutor:${slot.tutorProfileId}`);
         await lockKey(tx, `learner:${user.id}`);
-        const overlappingStudentBooking = await tx.booking.findFirst({
+        const overlappingBooking = await tx.booking.findFirst({
           where: {
-            studentId: user.id,
             deletedAt: null,
             status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED] },
+            OR: [
+              { studentId: user.id },
+              { tutorProfileId: slot.tutorProfileId },
+            ],
             startsAt: { lt: slot.endsAt },
             endsAt: { gt: slot.startsAt },
           },
-          select: { id: true },
+          select: { id: true, studentId: true },
         });
 
-        if (overlappingStudentBooking) {
+        if (overlappingBooking) {
           throw new BadRequestException(
-            'you already have another booking during this time slot',
+            overlappingBooking.studentId === user.id
+              ? 'you already have another booking during this time slot'
+              : 'tutor already has another booking during this time slot',
           );
         }
 
