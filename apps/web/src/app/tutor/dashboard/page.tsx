@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
@@ -115,10 +115,10 @@ export default function TutorDashboardPage() {
                   : "Hoàn thiện thông tin, môn giảng dạy và tài liệu xác minh để admin duyệt hồ sơ."}
               </p>
             </div>
-            <div className="min-w-0 sm:min-w-[240px]">
-              <div className="mb-2 flex justify-between text-sm font-semibold">
+            <div className="w-full shrink-0 lg:w-[240px]">
+              <div className="mb-2 flex items-center justify-between gap-3 text-sm font-semibold">
                 <span>Hoàn thiện hồ sơ</span>
-                <span className="text-[var(--primary)]">{completion}%</span>
+                <span className="shrink-0 tabular-nums text-[var(--primary)]">{completion}%</span>
               </div>
               <div className="h-3 overflow-hidden rounded-full bg-[var(--surface-container-high)]">
                 <div className="h-full rounded-full bg-[var(--primary)]" style={{ width: `${completion}%` }} />

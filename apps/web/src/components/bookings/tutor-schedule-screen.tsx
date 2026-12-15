@@ -511,7 +511,7 @@ function AvailabilityForm({
         <CardTitle>Thêm khung giờ trống</CardTitle>
         <CardDescription>Tạo lịch một lần hoặc lặp theo tuần/tháng. Lịch mới sẽ xuất hiện ngay trên calendar.</CardDescription>
       </CardHeader>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6 2xl:grid-cols-1">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5 2xl:grid-cols-1">
         <Field label="Ngày dạy">
           <input className={fieldControlClasses} min={toLocalDateInputValue(new Date())} onChange={(event) => onDateChange(event.target.value)} type="date" value={date} />
         </Field>
@@ -533,8 +533,8 @@ function AvailabilityForm({
         <Field label="Số lần">
           <input className={fieldControlClasses} disabled={repeat === "NONE"} max={24} min={1} onChange={(event) => onOccurrencesChange(Number(event.target.value) || 1)} type="number" value={repeat === "NONE" ? 1 : occurrences} />
         </Field>
-        <div className="flex items-end sm:col-span-2 lg:col-span-1 2xl:col-span-1">
-          <Button className="w-full whitespace-nowrap" disabled={busy} isLoading={busy} leftIcon={<Icon name="add" />} onClick={onCreate}>
+        <div className="flex items-end sm:col-span-2 lg:col-span-5 2xl:col-span-1">
+          <Button className="w-full whitespace-nowrap lg:w-auto 2xl:w-full" disabled={busy} isLoading={busy} leftIcon={<Icon name="add" />} onClick={onCreate}>
             {repeat === "NONE" ? "Thêm lịch trống" : "Tạo lịch cố định"}
           </Button>
         </div>

@@ -130,8 +130,8 @@ export class BookingsService {
         if (overlappingBooking) {
           throw new BadRequestException(
             overlappingBooking.studentId === user.id
-              ? 'you already have another booking during this time slot'
-              : 'tutor already has another booking during this time slot',
+              ? 'Bạn đã có lịch học khác trong khung giờ này. Vui lòng chọn khung giờ khác.'
+              : 'Gia sư đã có lịch dạy khác trong khung giờ này. Vui lòng chọn khung giờ khác.',
           );
         }
 

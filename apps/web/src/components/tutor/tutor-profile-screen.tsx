@@ -165,9 +165,9 @@ function DraftPanel({ completion }: { completion: number }) {
     <section className="relative overflow-hidden rounded-xl border border-[var(--outline-variant)] bg-white p-6 shadow-sm">
       <div className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
         <div className="w-full flex-1">
-          <div className="mb-2 flex items-end justify-between">
+          <div className="mb-2 flex items-end justify-between gap-3">
             <h2 className="text-xl font-semibold">Mức độ hoàn thiện hồ sơ</h2>
-            <span className="text-2xl font-bold text-[var(--primary)]">{completion}%</span>
+            <span className="shrink-0 tabular-nums text-2xl font-bold text-[var(--primary)]">{completion}%</span>
           </div>
           <div className="mb-5 h-3 overflow-hidden rounded-full bg-[var(--surface-container-high)]">
             <div className="h-full rounded-full bg-[var(--primary)]" style={{ width: `${completion}%` }} />

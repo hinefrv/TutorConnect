@@ -539,7 +539,7 @@ describe('BookingsService', () => {
 
     await expect(
       service.create(student as any, { availabilitySlotId: slot.id }),
-    ).rejects.toThrow('tutor already has another booking during this time slot');
+    ).rejects.toThrow('Gia sư đã có lịch dạy khác trong khung giờ này.');
     expect(tx.$executeRaw).toHaveBeenCalledTimes(2);
   });
 
